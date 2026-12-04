@@ -1,24 +1,24 @@
 // Instrument presets shared by synthesis and recorded-sample engines.
 const EXTRA_SOUND_SPECS = [
-  ['bass','指弹贝斯','FINGER BASS','圆润低频 · 指弹触弦','#91ceb2',[8,220,35,180,1500,3,3], [['triangle',1,.7],['sine',1,.35],['sine',2,.13]]],
-  ['pickedbass','拨片贝斯','PICKED BASS','清晰拨弦 · 颗粒低频','#aacd85',[5,160,28,150,2700,4,12], [['sawtooth',1,.32],['triangle',1,.5],['sine',2,.15]]],
-  ['uprightbass','立式贝斯','UPRIGHT BASS','木质共鸣 · 温暖低音','#c7aa7c',[14,480,17,260,1100,10,0], [['triangle',1,.7],['sine',2,.2],['sine',3,.07]]],
-  ['epiano','电钢琴','ELECTRIC PIANO','柔和钟鸣 · 复古琴键','#e9ca91',[6,700,18,800,3800,22,3], [['sine',1,.7],['sine',2,.25],['sine',3.99,.12]]],
-  ['organ','风琴','DRAWBAR ORGAN','泛音叠加 · 绵长延音','#c8b8e8',[12,80,85,180,5200,20,5], [['sine',.5,.3],['sine',1,.55],['sine',2,.3],['sine',3,.16],['sine',4,.09]]],
-  ['flute','长笛','FLUTE','清透气息 · 轻柔高音','#a8d4d8',[65,160,74,240,3400,24,0], [['sine',1,.8],['sine',2,.1],['sine',3,.035]]],
-  ['clarinet','单簧管','CLARINET','木管共鸣 · 柔和奇次泛音','#d3b88d',[45,160,66,220,2800,16,0], [['sine',1,.7],['sine',3,.23],['sine',5,.1],['sine',7,.04]]],
-  ['trumpet','小号','TRUMPET','明亮铜管 · 结实起音','#ebca70',[65,190,68,230,3900,18,8], [['sawtooth',1,.42],['sine',1,.4],['sine',2,.17]]],
-  ['vibraphone','颤音琴','VIBRAPHONE','金属钟鸣 · 漫长余韵','#a8c8e7',[5,900,8,1500,6500,30,0], [['sine',1,.8],['sine',3.98,.18],['sine',10,.025]]],
-  ['marimba','马林巴','MARIMBA','木质敲击 · 轻快弹跳','#e3ad86',[5,280,5,300,3000,12,0], [['sine',1,.8],['sine',4,.18],['sine',9,.05]]],
-  ['harp','竖琴','HARP','清亮拨弦 · 流动琶音','#e9d7aa',[5,580,8,1100,5100,27,0], [['triangle',1,.55],['sine',2,.25],['sine',3,.1],['sine',4,.06]]],
-  ['pad','氛围铺底','AMBIENT PAD','缓慢起音 · 宽阔声场','#b8b2e3',[800,1000,77,2200,1800,58,2], [['sawtooth',1,.24,-9],['sawtooth',1,.24,9],['triangle',.5,.25],['sine',2,.1]]],
+  {id:'bass', name:'指弹贝斯', en:'FINGER BASS', desc:'圆润低频 · 指弹触弦', color:'#91ceb2', params:[8,220,35,180,1500,3,3], voices:[['triangle',1,.7],['sine',1,.35],['sine',2,.13]]},
+  {id:'pickedbass', name:'拨片贝斯', en:'PICKED BASS', desc:'清晰拨弦 · 颗粒低频', color:'#aacd85', params:[5,160,28,150,2700,4,12], voices:[['sawtooth',1,.32],['triangle',1,.5],['sine',2,.15]]},
+  {id:'uprightbass', name:'立式贝斯', en:'UPRIGHT BASS', desc:'木质共鸣 · 温暖低音', color:'#c7aa7c', params:[14,480,17,260,1100,10,0], voices:[['triangle',1,.7],['sine',2,.2],['sine',3,.07]]},
+  {id:'epiano', name:'电钢琴', en:'ELECTRIC PIANO', desc:'柔和钟鸣 · 复古琴键', color:'#e9ca91', params:[6,700,18,800,3800,22,3], voices:[['sine',1,.7],['sine',2,.25],['sine',3.99,.12]]},
+  {id:'organ', name:'风琴', en:'DRAWBAR ORGAN', desc:'泛音叠加 · 绵长延音', color:'#c8b8e8', params:[12,80,85,180,5200,20,5], voices:[['sine',.5,.3],['sine',1,.55],['sine',2,.3],['sine',3,.16],['sine',4,.09]]},
+  {id:'flute', name:'长笛', en:'FLUTE', desc:'清透气息 · 轻柔高音', color:'#a8d4d8', params:[65,160,74,240,3400,24,0], voices:[['sine',1,.8],['sine',2,.1],['sine',3,.035]]},
+  {id:'clarinet', name:'单簧管', en:'CLARINET', desc:'木管共鸣 · 柔和奇次泛音', color:'#d3b88d', params:[45,160,66,220,2800,16,0], voices:[['sine',1,.7],['sine',3,.23],['sine',5,.1],['sine',7,.04]]},
+  {id:'trumpet', name:'小号', en:'TRUMPET', desc:'明亮铜管 · 结实起音', color:'#ebca70', params:[65,190,68,230,3900,18,8], voices:[['sawtooth',1,.42],['sine',1,.4],['sine',2,.17]]},
+  {id:'vibraphone', name:'颤音琴', en:'VIBRAPHONE', desc:'金属钟鸣 · 漫长余韵', color:'#a8c8e7', params:[5,900,8,1500,6500,30,0], voices:[['sine',1,.8],['sine',3.98,.18],['sine',10,.025]]},
+  {id:'marimba', name:'马林巴', en:'MARIMBA', desc:'木质敲击 · 轻快弹跳', color:'#e3ad86', params:[5,280,5,300,3000,12,0], voices:[['sine',1,.8],['sine',4,.18],['sine',9,.05]]},
+  {id:'harp', name:'竖琴', en:'HARP', desc:'清亮拨弦 · 流动琶音', color:'#e9d7aa', params:[5,580,8,1100,5100,27,0], voices:[['triangle',1,.55],['sine',2,.25],['sine',3,.1],['sine',4,.06]]},
+  {id:'pad', name:'氛围铺底', en:'AMBIENT PAD', desc:'缓慢起音 · 宽阔声场', color:'#b8b2e3', params:[800,1000,77,2200,1800,58,2], voices:[['sawtooth',1,.24,-9],['sawtooth',1,.24,9],['triangle',.5,.25],['sine',2,.1]]},
 ];
-const EXTRA_INSTRUMENTS = EXTRA_SOUND_SPECS.map(([id,name,en,desc,color],i)=>({
+const EXTRA_INSTRUMENTS = EXTRA_SOUND_SPECS.map(({id,name,en,desc,color},i)=>({
   id,name,en,desc,color,
   icon: i < 3 ? '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="m18 3 6 6-11 11-6-6L18 3Z"/><path d="M8 13c-5-1-7 4-4 8s8 4 10-1M17 6l5 5M6 20l12-12M9 23 21 11"/></svg>' : '<svg viewBox="0 0 28 28" aria-hidden="true"><rect x="3" y="6" width="22" height="17" rx="3"/><path d="M8 11v7M14 9v11M20 12v5M4 4h20"/></svg>'
 }));
-const EXTRA_LAB_DEFAULTS = Object.fromEntries(EXTRA_SOUND_SPECS.map(([id,,,,,p])=>[id,Object.fromEntries(['attack','decay','sustain','release','brightness','space','drive'].map((k,i)=>[k,p[i]]))]));
-const EXTRA_VOICE_MAP = Object.fromEntries(EXTRA_SOUND_SPECS.map(([id,,,,,,voices])=>[id,voices.map(([type,ratio,gain,detune=0])=>({type,ratio,gain,detune}))]));
+const EXTRA_LAB_DEFAULTS = Object.fromEntries(EXTRA_SOUND_SPECS.map(({id,params})=>[id,Object.fromEntries(['attack','decay','sustain','release','brightness','space','drive'].map((k,i)=>[k,params[i]]))]));
+const EXTRA_VOICE_MAP = Object.fromEntries(EXTRA_SOUND_SPECS.map(({id,voices})=>[id,voices.map(([type,ratio,gain,detune=0])=>({type,ratio,gain,detune}))]));
 
 // Applied only to fresh automatic recognition, never to manual edits or keyboard takes.
 function makeMonophonicNotes(input) {

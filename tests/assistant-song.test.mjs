@@ -224,10 +224,10 @@ test('the assistant offers the recovery draft, applies it on demand and can undo
  vm.runInContext('applyAssistantExperiment()',ctx);
  assert.equal(current.bpm,140);assert.equal(current.tracks.length,4);
  assert.ok(current.tracks.every(track=>track.notes.length>=32));
- assert.deepEqual(playback,[{offset:0,fullMix:true}]);
+ assert.deepEqual(playback,[]);
  vm.runInContext('arrangementAssistant.lastAffected=arrangement.tracks.slice(1,3).map(track=>track.id); previewAssistantExperiment()',ctx);
- assert.deepEqual([...playback[1].auditionIds],current.tracks.slice(1,3).map(track=>track.id));
- assert.equal(playback[1].auditionEnd,current.duration);
+ assert.deepEqual([...playback[0].auditionIds],current.tracks.slice(1,3).map(track=>track.id));
+ assert.equal(playback[0].auditionEnd,current.duration);
  vm.runInContext('undoAssistantExperiment()',ctx);
  assert.deepEqual(current,original);
  assert.equal(vm.runInContext("isAssistantQuestion('能不能帮我生成一首 Funk？')",ctx),false);

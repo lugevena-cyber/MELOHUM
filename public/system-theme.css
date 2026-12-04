@@ -622,3 +622,61 @@ html body #assistantSidebar.assistant-floating[data-chat-only]:not(.collapsed) .
 #assistantSidebar[data-chat-only] #assistantPrompt { grid-area:1 / 1; min-height:72px; }
 #assistantSidebar[data-chat-only] #assistantSend { grid-area:1 / 2; }
 #assistantSidebar[data-chat-only] .assistant-form small { grid-column:1 / -1; }
+
+html body #soundsView .sound-actions .sound-preview-action {
+  background: var(--ui-accent);
+  border-color: var(--ui-accent);
+  color: var(--ui-on-accent);
+}
+html body #soundsView .sound-actions [data-sample-use] {
+  background: transparent;
+}
+
+/* Playable note and chord reference. Keep it above the plot, clear of note handles. */
+#studioView .canvas-scale-rail { display:none; position:static; opacity:1; pointer-events:auto; flex-wrap:wrap; padding:8px 12px; gap:5px; }
+#studioView .canvas-scale-rail.visible { display:flex; }
+#studioView .canvas-scale-rail small { color:var(--ui-muted); margin-inline-end:3px; font-size:.75rem; }
+#studioView .scale-notes { flex-wrap:wrap; }
+#studioView :is(.canvas-scale-rail,.scale-notes) button {
+ min-height:30px; border:1px solid var(--ui-line); border-radius:7px; padding:4px 7px;
+ background:var(--ui-raised); color:var(--ui-text); cursor:pointer; font:600 .75rem/1.15 var(--sans);
+}
+#studioView .canvas-scale-rail button { display:grid; justify-items:center; gap:2px; min-width:48px; }
+#studioView .canvas-scale-rail button span { color:inherit; position:static; background:transparent; border:0; padding:0; height:auto; min-width:0; font:inherit; }
+#studioView .canvas-scale-rail button b { font-size:.69rem; font-weight:500; }
+#studioView :is(.canvas-scale-rail,.scale-notes) button.root { border-color:var(--ui-accent); color:var(--ui-accent); }
+#studioView :is(.canvas-scale-rail,.scale-notes) button:is(:hover,.auditioning,.active) { background:var(--ui-accent); color:var(--ui-on-accent); }
+#studioView :is(.canvas-scale-rail,.scale-notes) button:focus-visible { outline:2px solid var(--ui-accent); outline-offset:2px; }
+
+html body #labView .dx7-lab-controls :is(select,input) {
+ background:var(--ui-raised); color:var(--ui-text); border-color:var(--ui-line); color-scheme:inherit;
+}
+html body #labView .dx7-lab-controls :is(label,output),
+html body #labView .dx7-lab-controls input::placeholder,
+html body #labView .lab-dx7-voice small { color:var(--ui-muted); }
+html body #labView .lab-dx7-voice { color:var(--ui-text); background:var(--ui-panel); border-color:var(--ui-line); }
+html body #labView .lab-dx7-voice:hover { background:var(--ui-hover); }
+html body #labView .lab-dx7-voice.active { color:var(--ui-accent); background:var(--ui-accent-soft); border-color:var(--ui-accent); }
+html body #labView .lab-dx7-voice.active small { color:inherit; }
+
+html body #arrangementView #arrangeKeyboard { min-width:680px; height:166px; gap:0; padding:0; }
+html body #arrangementView #arrangeKeyboard .performance-key { gap:2px; padding:0 2px 8px; box-shadow:none; line-height:1.1; }
+html body #arrangementView #arrangeKeyboard .performance-key.white { min-width:0; background:#fcfcfe; color:#202633; border-color:#d5dae4; }
+html body #arrangementView #arrangeKeyboard .performance-key.black {
+ height:58%; width:4%; transform:translateX(-50%); background:#242735; color:#fff; border-color:#242735;
+}
+html body #arrangementView #arrangeKeyboard .performance-key :is(.performance-note,.performance-shortcut,.piano-chord-label) {
+ display:block; color:inherit; white-space:nowrap; font-size:clamp(.56rem,1vw,.77rem); pointer-events:none;
+}
+html body #arrangementView #arrangeKeyboard .performance-key .performance-shortcut { font-weight:750; }
+html body #arrangementView #arrangeKeyboard .performance-key .piano-chord-label { font-weight:600; }
+html body #arrangementView #arrangeKeyboard .performance-key :is(.performance-shortcut,.piano-chord-label):empty { display:none; }
+html body #arrangementView #arrangeKeyboard .performance-key.black { width:4.9%; }
+html body #arrangementView #arrangeKeyboard .performance-key.black .piano-chord-label { font-size:clamp(.51rem,.8vw,.7rem); }
+html body #arrangementView #arrangeKeyboard .performance-key.black > :is(.performance-note,.performance-shortcut,.piano-chord-label) {
+ color:#fff;
+}
+html body #arrangementView #arrangeKeyboard .performance-key.white > :is(.performance-note,.performance-shortcut,.piano-chord-label),
+html body #arrangementView #arrangeKeyboard .performance-key.active > :is(.performance-note,.performance-shortcut,.piano-chord-label) {
+ color:#202633;
+}

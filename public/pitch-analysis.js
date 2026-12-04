@@ -1,6 +1,7 @@
 /* Monophonic vocal analysis shared by microphone takes and uploaded audio. */
 (function(root){
   'use strict';
+  const legacy=()=>Boolean(root.MELD_PITCH_CONFIG?.legacy);
   const median=values=>{const s=[...values].sort((a,b)=>a-b);return s[Math.floor(s.length/2)];};
   const profiles = {
     vocal: {label:'人声哼唱', family:'vocal', hint:'以连贯音高为主，保留自然延音与颤音。', half:.024, minNote:.044, minFrames:3, stableFrames:3, stableTime:.018, valley:.45, rebound:1.9, refractory:.075, quietGap:.018},
@@ -33,12 +34,12 @@
     return frequency>=65&&frequency<=1200?{frequency,confidence:Math.max(0,1-b),rms:level}:none;
   }
   function detectPitch(buffer,sampleRate){
-    if(root.MELD_PITCH_CONFIG?.legacy||!root.MeldPitchDetector)return detectPitchLegacy(buffer,sampleRate);
+    if(legacy()||!root.MeldPitchDetector)return detectPitchLegacy(buffer,sampleRate);
     return root.MeldPitchDetector.detect(buffer,sampleRate);
   }
   function* frames(mono,sampleRate=16000,profileId='vocal'){
     const cfg=profile(profileId);
-    const hop=Math.round(sampleRate*.01),half=Math.round(sampleRate*(root.MELD_PITCH_CONFIG?.legacy?cfg.half:(cfg.family==='vocal'?Math.max(cfg.half,.032):cfg.half))),shortHalf=Math.round(sampleRate*.005),frame=new Float32Array(half*2);
+    const hop=Math.round(sampleRate*.01),half=Math.round(sampleRate*(legacy()?cfg.half:(cfg.family==='vocal'?Math.max(cfg.half,.032):cfg.half))),shortHalf=Math.round(sampleRate*.005),frame=new Float32Array(half*2);
     const tracker=root.MeldPitchDetector?.createTracker();
     let peak=0;for(let i=0;i<mono.length;i+=hop)peak=Math.max(peak,rms(mono,i,Math.min(mono.length,i+hop)));
     const gate=Math.max(.0012,Math.min(.006,peak*.025));
@@ -47,7 +48,7 @@
       const t=center/sampleRate,level=rms(mono,Math.max(0,center-shortHalf),Math.min(mono.length,center+shortHalf));
       frame.fill(0);const from=Math.max(0,center-half),to=Math.min(mono.length,center+half);frame.set(mono.subarray(from,to),from-center+half);
       let pitch=level>=gate?detectPitch(frame,sampleRate):{frequency:-1,confidence:0};
-      if(tracker&&!root.MELD_PITCH_CONFIG?.legacy)pitch=tracker.update(pitch);
+      if(tracker&&!legacy())pitch=tracker.update(pitch);
       let onset=false,brightness=0,power=0;
       if(cfg.attackRatio){for(let i=Math.max(1,center-shortHalf);i<Math.min(mono.length,center+shortHalf);i++){const d=mono[i]-mono[i-1];brightness+=d*d;power+=mono[i]*mono[i];}brightness/=Math.max(1e-12,power);}
 
@@ -184,7 +185,7 @@
       const active=part.filter(f=>(f.rms||0)>=gate);if(!active.length)continue;
       let end=Math.min(samples[to]?.t??Infinity,active.at(-1).t+(active.at(-1).frameStep||.01)/2);
       const level=Math.max(...active.map(f=>f.rms||0));
-      if(cfg.family==='vocal'&&!root.MELD_PITCH_CONFIG?.legacy){
+      if(cfg.family==='vocal'&&!legacy()){
         const pitch=vocalBodyPitch(part,start,end,gate,level);
         if(pitch&&end-start>=cfg.minNote-.0001)notes.push({...pitch,start,duration:end-start});
         else if(!pitch&&active.length>=2&&end-start>=.012&&end-start<=.18)
@@ -222,7 +223,7 @@
     return {notes,rhythmHits};
   }
   function segment(samples,profileId='vocal',options={}){return analyze(samples,profileId,options).notes;}
-  const api={detectPitch,detectPitchLegacy,frames,stabilize,segment,analyze,profiles,profile,rms};
+  const api={legacy,detectPitch,detectPitchLegacy,frames,stabilize,segment,analyze,profiles,profile,rms};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   root.MeldPitchAnalysis=api;
 })(typeof window==='undefined'?globalThis:window);

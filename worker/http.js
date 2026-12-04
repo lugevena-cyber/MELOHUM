@@ -6,3 +6,12 @@ export async function limitedBody(request,limit){
  const data=new Uint8Array(size);let offset=0;for(const c of chunks){data.set(c,offset);offset+=c.length;}return data;
 }
 export async function bodyJSON(request,limit=8*1024*1024){try{return JSON.parse(new TextDecoder().decode(await limitedBody(request,limit)));}catch(e){if(e instanceof ApiError)throw e;throw new ApiError(400,'请求必须是有效 JSON');}}
+
+
+export function requireSameOriginWrite(request,message){
+ const origin=request.headers.get('Origin');
+ const fetchSite=request.headers.get('Sec-Fetch-Site');
+ if(origin!==new URL(request.url).origin||(fetchSite!==null&&fetchSite!=='same-origin')){
+  throw new ApiError(403,message);
+ }
+}

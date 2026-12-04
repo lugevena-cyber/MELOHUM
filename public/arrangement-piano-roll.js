@@ -1,6 +1,6 @@
 (function(root){
  if(typeof document==='undefined')return;
- let roll=null,currentId=null,trackChoices=null,auditionRequest=0;
+ let roll=null,currentId=null,trackChoices=null,auditionRequest=0,rollHeader=null;
  const inline=document.getElementById('inlineRollHost');
  const trackSelect=document.getElementById('inlineRollTrack');
  const expand=document.getElementById('inlineRollExpand');
@@ -8,28 +8,8 @@
  const page=document.createElement('main');
  page.className='track-detail-page roll-workspace';
  page.hidden=true;
- const back=document.createElement('button');
- back.type='button';
- back.textContent='返回编曲台';
- const heading=document.createElement('h1');
- const play=document.createElement('button');
- play.type='button';
- play.textContent='播放编曲';
- play.onclick=()=>{if(arrangement.isPlaying||arrangement.loadingAudio)stopArrangementPlayback(false);else playArrangement(roll?.visibleStart());};
- const stop=document.createElement('button');
- stop.type='button';
- stop.textContent='停止';
- stop.onclick=()=>stopArrangementPlayback();
- const smoothDemo=document.createElement('button');
- smoothDemo.type='button';
- smoothDemo.textContent='让当前音符更连贯';
- smoothDemo.hidden=true;
- smoothDemo.onclick=()=>root.MeldNightPocket?.loadEditable();
  const header=document.createElement('header');
  header.className='roll-workspace-header';
- const connectMidi=document.createElement('button');
- connectMidi.type='button';connectMidi.dataset.midiConnect='';connectMidi.textContent='连接 MIDI 键盘';
- header.append(back,heading,play,stop,connectMidi,smoothDemo);
  const host=document.createElement('section');
  host.className='arrangement-note-editor';
  page.append(header,host);
@@ -46,12 +26,21 @@
   url.hash=new URLSearchParams({track:id}).toString();
   history.pushState({...history.state,melohumTrack:true},'',url);
   render();
-  back.focus();
+  rollHeader?.focusBack();
  }
- back.onclick=()=>{
+ function returnToArrangement(){
   if(history.state?.melohumTrack)history.back();
   else {const url=new URL(location.href);url.hash='';history.replaceState(history.state,'',url);render();}
- };
+ }
+ import('./workspace-toolbar.mjs').then(({createArrangementRollHeader})=>{
+  rollHeader=createArrangementRollHeader(header,{
+   back:returnToArrangement,
+   togglePlay(){if(arrangement.isPlaying||arrangement.loadingAudio)stopArrangementPlayback(false);else playArrangement(roll?.visibleStart());},
+   stop:()=>stopArrangementPlayback(),
+   smooth:()=>root.MeldNightPocket?.loadEditable(),
+  });
+  render();
+ }).catch(error=>console.error('钢琴卷帘工具栏加载失败',error));
  async function auditionRollKey(track,midi){
   const request=++auditionRequest;
   const context=getAudioContext();
@@ -86,8 +75,7 @@
    roll=null;currentId=null;host.replaceChildren();
    return;
   }
-  heading.textContent=track.name;
-  smoothDemo.hidden=!root.MeldNightPocket?.canUpgradePhrasing();
+  if(fullTrack)rollHeader?.render({title:track.name,canSmooth:Boolean(root.MeldNightPocket?.canUpgradePhrasing())});
   if(currentId!==track.id){roll?.destroy();roll=null;host.replaceChildren();}
   currentId=track.id;
   if(track.audioClips?.length&&!track.notes.length&&!track.midiDrafts?.length){

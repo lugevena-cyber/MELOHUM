@@ -1,11 +1,11 @@
 import {scryptAsync} from '@noble/hashes/scrypt';
-import {ApiError,json,bodyJSON} from './http.js';
+import {ApiError,json,bodyJSON,requireSameOriginWrite} from './http.js';
 import {enabledSocialProviders,socialAuthRoute} from './social-auth.js';
 const COOKIE='__Host-meld_session',TTL=7*86400000,OTP_TTL=10*60000;
 const PASSWORD=/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,16}$/;
 const PASSWORD_MESSAGE='密码须为 8–16 位，仅限字母和数字，且两者都要包含';
-const SITE_OWNER_EMAIL='lugevena@gmail.com';
 const encoder=new TextEncoder();
+const ownerEmail=env=>env.MELOHUM_ADMIN_EMAIL?.trim().toLowerCase();
 let passwordWorkBusy=false;
 async function passwordKey(password,salt){
  if(passwordWorkBusy)throw new ApiError(429,'账户服务正在处理其他登录，请稍后重试');
@@ -41,7 +41,8 @@ export async function effectiveUser(request,env){
   if(!user)return null;
   const {subject,...identity}=user;
   const adminSubject=identity.authMethod==='google'?env.MELOHUM_ADMIN_GOOGLE_SUB:env.MELOHUM_ADMIN_WECHAT_OPENID;
-  const verifiedOwner=identity.authMethod==='google'&&identity.email===SITE_OWNER_EMAIL;
+  const configuredOwner=ownerEmail(env);
+  const verifiedOwner=identity.authMethod==='google'&&Boolean(configuredOwner&&identity.email?.trim().toLowerCase()===configuredOwner);
   return {...identity,isAdmin:verifiedOwner||Boolean(adminSubject&&subject===adminSubject)};
  }
  if(!/^[a-f0-9]{64}$/.test(token))return null;
@@ -52,8 +53,8 @@ export function isSiteAdmin(user,env){
  if(!user)return false;
  if(user.authMethod==='google'||user.authMethod==='wechat')return user.isAdmin===true;
  const email=user.email?.trim().toLowerCase();
- const configuredOwner=env.MELOHUM_ADMIN_EMAIL?.trim().toLowerCase();
- return email===SITE_OWNER_EMAIL||Boolean(email&&email===configuredOwner);
+ const configuredOwner=ownerEmail(env);
+ return Boolean(email&&email===configuredOwner);
 }
 async function newSession(env,user,expectedHash){
  const token=randomToken(),now=Date.now();
@@ -105,7 +106,7 @@ export async function authRoute(request,env){
  if(method==='GET'&&path==='/api/auth/config')return json({emailEnabled:true,mailConfigured:mailReady(env),socialProviders:origin==='https://melohum.com'?enabledSocialProviders(env):[],password:{min:8,max:16,lettersAndDigits:true},codeDigits:6,codeExpiresIn:600});
  if(method==='GET'&&path==='/api/auth/session'){const user=await effectiveUser(request,env);return json({session:user?{user:{...user,isAdmin:isSiteAdmin(user,env)}}:null});}
  if(method!=='POST')throw new ApiError(405,'不支持此操作');
- if(request.headers.get('Origin')!==origin||request.headers.get('Sec-Fetch-Site')==='cross-site')throw new ApiError(403,'不允许跨站修改账户');
+ requireSameOriginWrite(request,'不允许跨站修改账户');
  const data=await bodyJSON(request,4096);
  if(path==='/api/auth/send-code')return sendCode(request,env,data);
  if(path==='/api/auth/signout'){

@@ -4,7 +4,7 @@
   "short_name": "Melohum",
   "description": "哼唱作曲与多轨编曲音乐工作台",
   "lang": "zh-CN",
-  "start_url": "/?page=arrangement",
+  "start_url": "/?page=studio",
   "scope": "/",
   "display": "standalone",
   "theme_color": "#121615",

@@ -1,4 +1,5 @@
 import {Midi} from '@tonejs/midi';
+export {scoreMetronomeClicks} from './score-metronome.js';
 
 const pitchClasses = { C:0, D:2, E:4, F:5, G:7, A:9, B:11 };
 const child = (node, name) => Array.from(node?.children || []).find(item => item.localName === name);
@@ -70,6 +71,7 @@ export function parseScore(doc, fallbackTempo) {
   const tempos = new Map();
   const signatures = new Map();
   const warnings = new Set();
+  const conductorBars = [];
   const parts = items(root, 'part');
   const definitions = new Map(items(child(root, 'part-list'), 'score-part')
     .map(part => [part.getAttribute('id'), part]));
@@ -164,6 +166,7 @@ export function parseScore(doc, fallbackTempo) {
         }
       }
       position = furthest;
+      if (partIndex === 0 && position > barStart) conductorBars.push([barStart,position]);
     }
     const definition = definitions.get(part.getAttribute('id'));
     const program = number(child(definition,'midi-instrument'),'midi-program');
@@ -186,7 +189,87 @@ export function parseScore(doc, fallbackTempo) {
     ...note, time:timeAt(note.start), end:timeAt(note.start + note.duration),
   }))).sort((a, b) => a.time - b.time);
   return { tracks, events, duration:timeAt(Math.max(0, ...tracks.map(track => track.beats))), timeAt,
-    changes, signatures:[...signatures], warnings:[...warnings] };
+    changes, signatures:[...signatures], conductorBars, warnings:[...warnings] };
+}
+
+export function readNumberedScore(doc) {
+  const root = doc.documentElement;
+  const tonic = items(child(child(root,'identification'),'miscellaneous'),'miscellaneous-field')
+    .find(field=>field.getAttribute('name')==='melohum-numbered-tonic')?.textContent.trim();
+  if (!/^[A-G][b#]?$/.test(tonic ?? '')) return null;
+  const scale = [0,2,4,5,7,9,11];
+  const letters = Object.keys(pitchClasses);
+  const tonicAlter = tonic.endsWith('#') ? 1 : tonic.endsWith('b') ? -1 : 0;
+  const tonicIndex = letters.indexOf(tonic[0]);
+  const tonicMidi = 60 + pitchClasses[tonic[0]] + tonicAlter;
+  const bars = [];
+  const title = value(child(root,'work'),'work-title') || value(root,'movement-title');
+  const names = new Map(items(child(root,'part-list'),'score-part')
+    .map(part=>[part.getAttribute('id'),value(part,'part-name')]));
+  const writtenTypes = ['eighth','16th','32nd','64th'];
+  for (const [partIndex,part] of items(root,'part').entries()) {
+    let position = 0;
+    let divisions = 1;
+    for (const [index,bar] of items(part,'measure').entries()) {
+      const start = position;
+      let furthest = start;
+      let currentNote;
+      const measure = bars[index] ||= {number:bar.getAttribute('number') || String(index+1),start,voices:[]};
+      measure.start = Math.min(measure.start,start);
+      const voices = new Map();
+      for (const element of bar.children) {
+        if (element.localName === 'attributes') {
+          divisions = number(element,'divisions') || divisions;
+          const time = child(element,'time');
+          if (time && !measure.meter) measure.meter = value(time,'beats') + '/' + value(time,'beat-type');
+          continue;
+        }
+        const duration = number(element,'duration') / divisions;
+        if (!(duration > 0)) continue;
+        if (element.localName === 'backup' || element.localName === 'forward') {
+          position = Math.max(start,position + duration * (element.localName === 'backup' ? -1 : 1));
+          furthest = Math.max(furthest,position);
+          continue;
+        }
+        if (element.localName !== 'note') continue;
+        if (!child(element,'chord') || !currentNote) {
+          const voice = value(element,'voice') || '1';
+          if (!voices.has(voice)) voices.set(voice,[]);
+          const dots = items(element,'dot').length;
+          const tuplet = number(child(element,'time-modification'),'actual-notes') || 0;
+          const lines = writtenTypes.indexOf(value(element,'type')) + 1;
+          const fraction = duration % 1;
+          const shownDots = duration >= 2 ? (fraction === .5 ? 1 : fraction === .75 ? 2 : 0) : dots;
+          const detail = duration > 1 && fraction > 0 && !shownDots ||
+            duration < 1 && !lines && !shownDots && !tuplet;
+          currentNote = {start:position,length:duration,labels:[],lines,dots:shownDots,tuplet,detail,
+            extension:Math.max(0,Math.floor(duration) - 1),
+            to:items(element,'tie').some(tie=>tie.getAttribute('type')==='start')};
+          voices.get(voice).push(currentNote);
+          position += duration;
+          furthest = Math.max(furthest,position);
+        }
+        if (child(element,'rest')) {
+          currentNote.labels.push({text:'0',octave:0});
+          continue;
+        }
+        const pitch = child(element,'pitch');
+        if (!pitch) continue;
+        const step = value(pitch,'step');
+        const degree = (letters.indexOf(step)-tonicIndex+7)%7;
+        const octave = number(pitch,'octave') - 4 - Math.floor((tonicIndex+degree)/7);
+        const midi = 12 * (number(pitch,'octave')+1) + pitchClasses[step] + (number(pitch,'alter') || 0);
+        const alter = midi-tonicMidi-12*octave-scale[degree];
+        if (!Number.isInteger(alter) || Math.abs(alter)>4 || !Number.isInteger(octave) || Math.abs(octave)>9) continue;
+        currentNote.labels.push({text:(alter<0?'♭'.repeat(-alter):'♯'.repeat(alter))+(degree+1),octave});
+      }
+      measure.voices.push({name:names.get(part.getAttribute('id')) || '声部 '+(partIndex+1),
+        voices:[...voices.values()].map(notes=>notes.filter(note=>note.labels.length))});
+      position = furthest;
+      measure.end = Math.max(measure.end ?? 0,furthest);
+    }
+  }
+  return {tonic,title,meter:bars[0]?.meter || '',recognized:true,bars};
 }
 
 export function scoreMidi(score, rate, transpose) {

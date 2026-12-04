@@ -88,7 +88,16 @@ function undoTrackLayout(redo=false){
    arrangement.tracks=[...action.before.filter(id=>tracks.has(id)).map(id=>tracks.get(id)),...arrangement.tracks.filter(track=>!action.before.includes(track.id))];
   }
  }
- else{const order=redo?action.after:action.before,map=new Map(arrangement.tracks.map(t=>[t.id,t]));arrangement.tracks=[...order.filter(id=>map.has(id)).map(id=>map.get(id)),...arrangement.tracks.filter(t=>!order.includes(t.id))];}
+ else{
+  const expected=redo?action.before:action.after;
+  if(arrangement.tracks.length!==expected.length||arrangement.tracks.some((track,index)=>track.id!==expected[index])){
+   showToast('音轨已有后续修改，不能恢复这次排序');
+   return;
+  }
+  const order=redo?action.after:action.before;
+  const byId=new Map(arrangement.tracks.map(track=>[track.id,track]));
+  arrangement.tracks=order.map(id=>byId.get(id));
+ }
  from.pop();to.push(action);calculateArrangementDuration();persistArrangement();renderArrangement();
 }
 let timelineScissors=false;
@@ -149,7 +158,7 @@ function beginTrackLayoutDrag(event){
  selectArrangementTrack(id,{restartLoop:Boolean(order)});
  event.preventDefault();event.stopPropagation();const target=order?els.arrangementTrackHeaders:els.arrangementLanes;
  const headers=[...els.arrangementTrackHeaders.querySelectorAll('[data-track-id]')],lane=clip?.closest('.arrange-lane');
- trackEditing.drag={kind:order?'order':'shift',pointerId:event.pointerId,target,id,track,region,edge,regionId:order?null:makeId('region'),
+ trackEditing.drag={kind:order?'order':'shift',pointerId:event.pointerId,target,id,track,region,clip,edge,delta:0,regionId:order?null:makeId('region'),
   startX:event.clientX,startY:event.clientY,before:trackContentSnapshot(track),duration:arrangement.duration,
   width:Math.max(1,lane?.getBoundingClientRect().width||1),headers:headers.map(h=>({id:h.dataset.trackId,center:h.getBoundingClientRect().top+h.getBoundingClientRect().height/2,element:h})),index:arrangement.tracks.indexOf(track),resume:!order&&(arrangement.isPlaying||arrangement.loadingAudio),position:arrangement.playhead,moved:false,lane};
  if(!order){releasePerformanceKeys();stopArrangementPlayback(false);}target.setPointerCapture(event.pointerId);target.classList.add('layout-dragging');
@@ -162,15 +171,34 @@ function moveTrackLayoutDrag(event){
   drag.moved=true;
   const raw=dx/drag.width*drag.duration,snap=document.getElementById('arrangementMoveSnap').checked&&!event.altKey;
   const step=60/arrangement.baseBpm/4,delta=snap?Math.round(raw/step)*step:raw;
-  const next=drag.edge?MeldTimelineRegions.trim(drag.before,drag.region,drag.edge,delta,arrangement.baseBpm/arrangement.bpm,drag.regionId):MeldTimelineRegions.move(drag.before,drag.region,delta,drag.regionId);
-  Object.assign(drag.track,next);
-  drag.lane.innerHTML=arrangementTrackClipHtml(drag.track,drag.duration);
+  const {start,end}=drag.region;
+  const minSpan=Math.min(.03,end-start);
+  drag.delta=drag.edge==='start'?Math.max(0,Math.min(end-start-minSpan,delta)):
+   drag.edge==='end'?Math.min(0,Math.max(start+minSpan-end,delta)):
+   Math.max(-start,Math.min(7200-end,delta));
+  if(drag.edge){
+   const crop=Math.abs(drag.delta)/(end-start)*100;
+   drag.clip.style.clipPath=drag.edge==='start'?`inset(0 0 0 ${crop}%)`:`inset(0 ${crop}% 0 0)`;
+  }else{
+   drag.clip.style.transform=`translateX(${drag.delta/drag.duration*drag.width}px)`;
+  }
   document.getElementById('trackLayoutStatus').textContent=`${drag.edge?'片段裁剪':'片段移动'} · ${delta>=0?'+':''}${(delta*arrangement.baseBpm/60).toFixed(2)} 拍`;
  }
 }
 function endTrackLayoutDrag(event,cancel=false){
  const drag=trackEditing.drag;if(!drag||(event&&event.pointerId!==drag.pointerId))return;trackEditing.drag=null;drag.target.classList.remove('layout-dragging');drag.headers.forEach(h=>h.element.classList.remove('track-drop-target'));if(drag.target.hasPointerCapture(drag.pointerId))drag.target.releasePointerCapture(drag.pointerId);
- if(drag.kind==='shift'){if(cancel)Object.assign(drag.track,drag.before);if(!cancel&&drag.moved)commitTrackShift(drag.track,drag.before);else if(cancel)renderArrangement();if(drag.resume&&!cancel)playArrangement(drag.position);}
+ if(drag.kind==='shift'){
+  drag.clip.style.transform='';
+  drag.clip.style.clipPath='';
+  if(!cancel&&drag.moved&&drag.delta){
+   const next=drag.edge?
+    MeldTimelineRegions.trim(drag.before,drag.region,drag.edge,drag.delta,arrangement.baseBpm/arrangement.bpm,drag.regionId):
+    MeldTimelineRegions.move(drag.before,drag.region,drag.delta,drag.regionId);
+   Object.assign(drag.track,next);
+   commitTrackShift(drag.track,drag.before);
+  }
+  if(drag.resume)playArrangement(drag.position);
+ }
  else if(!cancel&&drag.moved)reorderArrangementTrack(drag.id,drag.index);
  trackEditing.suppressClick=true;window.setTimeout(()=>{trackEditing.suppressClick=false;},0);renderTrackLayoutState();
 }

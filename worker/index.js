@@ -1,17 +1,21 @@
 import {transcriptionConfigured,transcribe} from './transcription.js';
-import {ApiError,json,limitedBody,bodyJSON} from './http.js';
+import {ApiError,json,limitedBody,bodyJSON,requireSameOriginWrite} from './http.js';
 import {answerAssistantQuestion,generateSong,generateSingleTrack} from './assistant.js';
 import {recognizeScore} from './score-recognition.js';
 import {authRoute,effectiveUser,isSiteAdmin} from './auth.js';
 import {enabledSocialProviders} from './social-auth.js';
 import {aiConfigSummary,aiConfigured,loadAiConfig,saveAiConfig} from './ai-config.js';
 import {adminUsage,announcementRoute,inboxRoute,trackApiUsage} from './admin-workspace.js';
+import {workspaceAudio,workspaceSnapshot} from './workspace-snapshot.js';
+import {forwardWorkspace, workspaceBackendEnabled} from './workspace-backend.js';
 const KINDS = new Set(['projects','patches','materials','drafts','settings','chats']);
 const MAX_AUDIO = 25 * 1024 * 1024;
 const ID = /^[\w.:-]{1,160}$/;
 function audioKey(owner,id){return `users/${encodeURIComponent(owner)}/audio/${id}`;}
 export async function api(request,env){
  const url=new URL(request.url),path=url.pathname,method=request.method;
+ if(path==='/api/internal/migration-snapshot')return workspaceSnapshot(request,env);
+ if(path==='/api/internal/migration-audio')return workspaceAudio(request,env);
  const auth=await authRoute(request,env);if(auth)return auth;
  const user=await effectiveUser(request,env);
  if(path==='/api/health'&&method==='GET')return json({ok:true,service:'meld-cloud',storage:{database:Boolean(env.DB),audio:Boolean(env.BUCKET)}});
@@ -20,7 +24,7 @@ export async function api(request,env){
  if(path==='/api/transcription/status'&&method==='GET')return json({configured:transcriptionConfigured(env)});
  if(!user)throw new ApiError(401,'请先登录 Melohum 账户');
  if(!['GET','HEAD'].includes(method)){
-  if(request.headers.get('Origin')!==url.origin||request.headers.get('Sec-Fetch-Site')==='cross-site')throw new ApiError(403,'不允许跨站修改数据');
+  requireSameOriginWrite(request,'不允许跨站修改数据');
  }
  if(path.startsWith('/api/admin/')&&!isSiteAdmin(user,env))throw new ApiError(403,'此设置仅对站点管理员开放');
  if(path==='/api/announcements')return inboxRoute(request,env,user);
@@ -52,6 +56,7 @@ export async function api(request,env){
   if(service)return trackApiUsage(env,service[0],recordTokens=>service[1](request,env,user,recordTokens));
  }
  if(path==='/api/data/status'&&method==='GET'){
+  if(workspaceBackendEnabled(env))return forwardWorkspace(request,env,user.id,'/status');
   const result=await env.DB.prepare('SELECT kind, COUNT(*) AS count, MAX(updated_at) AS updatedAt FROM documents WHERE owner=? AND deleted=0 GROUP BY kind').bind(user.id).all();
   return json({provider:'sites',collections:result.results,limits:{audioBytes:MAX_AUDIO}});
  }
@@ -85,6 +90,11 @@ export async function api(request,env){
  if(!match||!KINDS.has(match[1]))throw new ApiError(404,'接口不存在');
  const kind=match[1],id=match[2]?decodeURIComponent(match[2]):null;
  if(id&&!ID.test(id))throw new ApiError(400,'无效的数据编号');
+ if(workspaceBackendEnabled(env)){
+  if((method==='GET'||method==='PUT')&&!id)return forwardWorkspace(request,env,user.id,'/data/'+kind);
+  if(method==='DELETE'&&id)return forwardWorkspace(request,env,user.id,'/data/'+kind+'/'+encodeURIComponent(id));
+  throw new ApiError(405,'不支持此操作');
+ }
  if(method==='GET'&&!id){
   const result=await env.DB.prepare('SELECT id,payload,revision FROM documents WHERE owner=? AND kind=? AND deleted=0 ORDER BY updated_at DESC').bind(user.id,kind).all();
   return json({items:result.results.map(row=>({...row,payload:JSON.parse(row.payload)}))});

@@ -23,7 +23,7 @@ function renderPerformanceKeyboard() {
   const keyLabels=Object.fromEntries(Object.entries(LAB_KEY_MAP).map(([key,midi])=>[base+midi-60,key.toUpperCase()]));
   const keyHtml=(midi,black,left='')=>{
     const {note,chord,symbol}=MeldPianoRollCore.harmonyAt(harmony,midi);
-    return `<button type="button" class="performance-key ${black?'black':'white'}" data-perform-midi="${midi}" style="${black?`left:calc(${left}% - 2.1%);`:''}" aria-label="演奏 ${note}${chord?' · '+chord:''}" title="${chord||note}"><span>${note}</span>${symbol?`<b class="piano-chord-label">${symbol}</b>`:''}<small>${keyLabels[midi]||''}</small></button>`;
+    return `<button type="button" class="performance-key ${black?'black':'white'}" data-perform-midi="${midi}" style="${black?`left:${left}%;`:''}" aria-label="演奏 ${note}${chord?' · '+chord:''}" title="${chord||note}"> <small class="performance-shortcut">${keyLabels[midi]||''}</small><span class="performance-note">${note}</span><b class="piano-chord-label">${symbol||''}</b></button>`;
   };
   performanceElement('arrangeKeyboard').innerHTML=whites.map(midi=>keyHtml(midi,false)).join('')+blacks.map(({midi,left})=>keyHtml(midi,true,left)).join('');
   performanceInput.keyboardOctave=keyboardSignature;
@@ -52,8 +52,13 @@ function renderPerformancePanel() {
   const hasNotes=arrangement.tracks.some(MeldMaterialCore.hasContent);
   performanceElement('arrangeSaveBtn').disabled=locked||!hasNotes;
   const canExport=!locked&&arrangement.tracks.some(t=>t.notes.length);
-  performanceElement('arrangeExportBtn').disabled=!canExport;
-  performanceElement('arrangementExportTopBtn').disabled=!canExport;
+  const hasAudio=arrangement.tracks.some(track=>track.audioClips?.length);
+  for(const id of ['arrangeExportBtn','arrangementExportTopBtn']){
+    const button=performanceElement(id);
+    button.disabled=!canExport;
+    button.title=locked?'停止录制后可导出 MIDI':hasAudio?
+      'MIDI 只包含可编辑音符，原声片段不会导出':'导出可编辑音符为多轨 MIDI';
+  }
   for(const el of [els.tempoInput,els.arrangementTempoInput,els.addTrackBtn,els.arrangeAutoFillBtn])el.disabled=locked;
   document.querySelectorAll('[data-track-delete],[data-track-timbre]').forEach(el=>{el.disabled=locked;});
   syncArrangementTrackSelection();
@@ -117,7 +122,14 @@ function finishPerformanceKey(token) {
     rec.pending.push(note);
     const track=arrangement.tracks.find(t=>t.id===rec.trackId);
     if(track)track.notes=[...(rec.mode==='replace'?[]:rec.before),...rec.pending].map(n=>({...n})).sort((a,b)=>a.start-b.start||a.midi-b.midi);
-    renderArrangement();
+    if (track && !rec.previewFrame) {
+      rec.previewFrame = requestAnimationFrame(() => {
+        rec.previewFrame = null;
+        if (performanceInput.recording !== rec) return;
+        const lane = els.arrangementLanes.querySelector(`[data-track-id="${CSS.escape(track.id)}"]`);
+        if (lane) lane.innerHTML = arrangementTrackClipHtml(track, arrangement.duration);
+      });
+    }
   }
   refreshPerformanceKeyLights();
 }
@@ -169,6 +181,7 @@ async function startPerformanceTake() {
 function stopPerformanceTake(cancel=false) {
   const rec=performanceInput.recording;if(!rec)return;
   releasePerformanceKeys();performanceInput.recording=null;cancelAnimationFrame(performanceInput.raf);
+  if(rec.previewFrame)cancelAnimationFrame(rec.previewFrame);
   stopArrangementPlayback(false);
   const track=arrangement.tracks.find(t=>t.id===rec.trackId);
   if(track) {
@@ -267,7 +280,7 @@ function setupPerformanceKeyboard() {
     if(arm)selectPerformanceTrack(arm.dataset.trackArm);
   });
   document.addEventListener('keydown',event=>{
-    if(state.currentView!=='arrangement'||event.target.closest('input,textarea,select,[contenteditable=true]')||document.querySelector('dialog[open]')||event.ctrlKey||event.metaKey||event.altKey)return;
+    if(event.defaultPrevented||state.currentView!=='arrangement'||event.target.closest('input,textarea,select,[contenteditable=true]')||document.querySelector('dialog[open]')||event.ctrlKey||event.metaKey||event.altKey)return;
     const key=String(event.key||'').toLowerCase();
     if(LAB_KEY_MAP[key]!==undefined){event.preventDefault();if(!event.repeat)startPerformanceKey(`key:${key}`,drumKitFromTrack(selectedPerformanceTrack()) ? DRUM_KEY_MAP[key] : LAB_KEY_MAP[key]-60+(performanceInput.octave+1)*12);}
     else if(key==='r'&&!event.repeat){event.preventDefault();startPerformanceTake();}

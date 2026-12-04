@@ -1,4 +1,4 @@
-importScripts('pitch-detector.js?v=yin3','pitch-analysis.js?v=vocal-body1');
+importScripts('pitch-detector.js?v=yin3','pitch-analysis.js?v=vocal-body2');
 const tracker=MeldPitchDetector.createTracker();
 onmessage=({data})=>{
  const {id,type}=data;

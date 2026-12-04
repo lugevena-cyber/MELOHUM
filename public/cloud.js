@@ -160,37 +160,68 @@
     );
   }
 
+  let projectOwner = null;
+  let projectWrites = Promise.resolve();
+  const projectVersions = new Map();
+
   async function fetchProjects() {
-    const rows = await restRequest("/projects?select=payload&order=updated_at.desc");
-    return (Array.isArray(rows) ? rows : [])
-      .map((row) => row.payload)
-      .filter((project) => project?.id);
+    const session = readSession();
+    const rows = await restRequest("/projects?select=id,payload,updated_at&order=updated_at.desc", {}, session);
+    projectOwner = session.user.id;
+    projectVersions.clear();
+    for (const row of rows || []) projectVersions.set(row.id, row.updated_at);
+    return (rows || []).map(row => row.payload).filter(project => project?.id);
+  }
+
+  function queueProjectWrite(session, write) {
+    const next = projectWrites.catch(() => {}).then(() => {
+      if (!session?.user?.id || projectOwner !== session.user.id || readSession()?.user?.id !== projectOwner) {
+        throw new Error("请重新加载云端作品后再保存");
+      }
+      return write();
+    });
+    projectWrites = next;
+    return next;
   }
 
   async function upsertProjects(projects, session = readSession()) {
-    if (!projects.length) return [];
-    const rows = projects.map((project) => ({
-      id: project.id,
-      user_id: session.user.id,
-      payload: project,
-      updated_at: new Date(project.updatedAt || Date.now()).toISOString(),
-    }));
-    return restRequest(
-      "/projects?on_conflict=id",
-      {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify(rows),
-      },
-      session
-    );
+    const changes = JSON.parse(JSON.stringify(projects));
+    if (!changes.length) return [];
+    return queueProjectWrite(session, async () => {
+      const saved = [];
+      for (const project of changes) {
+        const previous = projectVersions.get(project.id);
+        const updatedAt = new Date(Math.max(Date.now(), (Date.parse(previous) || 0) + 1)).toISOString();
+        const row = { id: project.id, user_id: session.user.id, payload: project, updated_at: updatedAt };
+        const filter = previous
+          ? `?id=eq.${encodeURIComponent(project.id)}&updated_at=eq.${encodeURIComponent(previous)}`
+          : "";
+        const result = await restRequest("/projects" + filter, {
+          method: previous ? "PATCH" : "POST",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify(row),
+        }, session);
+        if (!result?.length) throw new Error("云端作品已在其他设备修改，请保留本机编辑后刷新");
+        projectVersions.set(project.id, result[0].updated_at || updatedAt);
+        saved.push(result[0]);
+      }
+      return saved;
+    });
   }
 
   async function deleteProject(id) {
     if (!id) return [];
-    return restRequest(`/projects?id=eq.${encodeURIComponent(id)}`, {
-      method: "DELETE",
-      headers: { Prefer: "return=minimal" },
+    const session = readSession();
+    return queueProjectWrite(session, async () => {
+      const previous = projectVersions.get(id);
+      if (!previous) throw new Error("请刷新云端作品后再删除");
+      const result = await restRequest(
+        `/projects?id=eq.${encodeURIComponent(id)}&updated_at=eq.${encodeURIComponent(previous)}`,
+        { method: "DELETE", headers: { Prefer: "return=representation" } }, session
+      );
+      if (!result?.length) throw new Error("云端作品已被修改或移除，请刷新后重试");
+      projectVersions.delete(id);
+      return result;
     });
   }
 

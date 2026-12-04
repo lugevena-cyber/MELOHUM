@@ -19,14 +19,13 @@
     <link rel="apple-touch-icon" sizes="180x180" href="/brand/melohum-mark-180.png" />
     <link rel="manifest" href="/manifest.webmanifest?v=20261107-type1" />
     <title>Melohum — 哼唱作曲工作台</title>
-    <link rel="preload" href="brand/quicksand-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="styles.css?v=track-selection-cyan1" />
     <link rel="stylesheet" href="workspace-pages.css?v=lab-library1" />
     <link rel="stylesheet" href="sound-library.css?v=2" />
     <link rel="stylesheet" href="night-pocket.css?v=afterglow1" />
-    <link rel="stylesheet" href="arrangement-studio.css?v=13" />
+    <link rel="stylesheet" href="arrangement-studio.css?v=14" />
     <link rel="stylesheet" href="production-workspaces.css?v=3" />
-    <link rel="stylesheet" href="system-theme.css?v=34" />
+    <link rel="stylesheet" href="system-theme.css?v=36" />
     <link rel="stylesheet" href="smart-score.css?v=10" />
   </head>
   <body>
@@ -123,10 +122,10 @@
               </button>
             </header>
 
+            <div class="canvas-scale-rail" id="canvasScaleRail" role="group" aria-label="试听调内和弦"></div>
             <div class="visualizer-wrap">
               <canvas id="melodyCanvas" tabindex="0" aria-label="旋律音高与波形可视化，可拖动音符调整音高"></canvas>
               <div class="note-handles" id="noteHandles" role="group" aria-label="音符音高调节手柄" hidden></div>
-              <div class="canvas-scale-rail" id="canvasScaleRail" aria-label="当前音阶"></div>
               <div class="canvas-empty" id="canvasEmpty">
                 <span class="empty-orbit" aria-hidden="true">
                   <i></i><i></i><i></i>
@@ -165,11 +164,11 @@
                 <label>音高<select id="notePitch" aria-label="音符音高"></select></label>
                 <label>起点（秒）<input id="noteStart" type="number" min="0" max="600" step="0.001" aria-label="音符起点（秒）" /></label>
                 <label>时长（秒）<input id="noteDuration" type="number" min="0.01" max="60" step="0.001" aria-label="音符时长（秒）" /></label>
-                <label>编辑主音<select id="editorKeyTonic" aria-label="编辑主音"></select></label><label>调式<select id="editorKeyMode" aria-label="编辑调式"><option value="major">自然大调</option><option value="minor">自然小调</option></select></label>
+                <label>当前调性 · 主音<select id="editorKeyTonic" aria-label="当前调性主音"></select></label><label>调式<select id="editorKeyMode" aria-label="编辑调式"><option value="major">自然大调</option><option value="minor">自然小调</option></select></label>
                 <label class="inline-check"><input type="checkbox" id="editScaleSnap" checked /> 编辑吸附调内音</label>
                 <label class="inline-check"><input type="checkbox" id="noteTimeSnap" /> 1/16 节拍吸附</label>
               </div>
-              <small>上下跟手拖动，松手落在当前调式内；↑ ↓ 按调内音移动。默认时间连续，勾选节拍吸附后才按网格调整。左右拖动移时间 · 右侧 ↔ 改时长 · 双击空白加音符 · Delete 删除 · Ctrl/⌘ Z 撤销。允许重叠与和弦。</small>
+              <small>切换主音或调式只更新音阶与吸附，已写音符不变。上下跟手拖动，松手落在当前调式内；↑ ↓ 按调内音移动。默认时间连续，勾选节拍吸附后才按网格调整。左右拖动移时间 · 右侧 ↔ 改时长 · 双击空白加音符 · Delete 删除 · Ctrl/⌘ Z 撤销。允许重叠与和弦。</small>
             </div>
 
             <section id="rhythmReview" class="rhythm-review" aria-label="未定音高的节奏起音" hidden>
@@ -238,6 +237,8 @@
               <label>录音输入<select id="studioAudioInput"><option value="">系统默认输入</option></select></label>
               <button type="button" id="studioRefreshInputs">选择麦克风或音频接口</button>
               <label><input id="studioRawRecording" type="checkbox"> 仅录原声</label>
+              <label title="部分移动设备会自行处理降噪"><input id="studioNoiseSuppression" type="checkbox"> 麦克风降噪</label>
+              <label title="部分移动设备会自行处理回声"><input id="studioEchoCancellation" type="checkbox"> 回声消除</label>
             </div>
             <div class="record-zone">
               <div class="record-rings" aria-hidden="true"></div>
@@ -281,7 +282,7 @@
               <small>识别方式不改变回放音色；拨弦音节先识别节奏，再确定音高。</small>
               <output id="recognitionResultMode" aria-live="polite">当前结果：尚未解析</output>
               <button id="recognitionReanalyze" type="button" disabled>按此模式重新解析原声</button>
-              <button id="recognitionUndo" type="button" hidden>撤销本次解析</button>
+              <button id="recognitionUndo" type="button" title="可退回最近 5 次解析，音符编辑仍用 Ctrl / ⌘ Z" hidden>撤销解析</button>
             </section>
             <div class="source-player" id="sourcePlayer">
               <div class="source-player-head">
@@ -335,19 +336,19 @@
               <span class="analysis-status" id="analysisStatus">等待分析</span>
             </div>
             <div class="key-display">
-              <span id="keyName">—</span>
+              <span id="keyName" aria-live="polite">—</span>
               <div>
                 <strong id="scaleName">调性与音阶将在这里出现</strong>
                 <small id="keyFriendly">唱得越稳定，识别越准确</small>
               </div>
             </div>
-            <div class="scale-notes" id="scaleNotes">
+            <div class="scale-notes" id="scaleNotes" role="group" aria-label="试听音阶单音">
               <span>—</span><span>—</span><span>—</span><span>—</span><span>—</span><span>—</span><span>—</span>
             </div>
             <div class="analysis-stats">
               <div><strong id="noteCount">0</strong><span>音符</span></div>
               <div><strong id="rangeStat">—</strong><span>音域</span></div>
-              <div><strong id="confidenceStat">—</strong><span>可信度</span></div>
+              <div><strong id="confidenceStat">—</strong><span id="keyConfidenceLabel">可信度</span></div>
             </div>
             <div class="analysis-footer">
               <span>相近调性</span>
@@ -385,6 +386,7 @@
                 <button class="active" type="button" data-project-filter="all">全部</button>
                 <button type="button" data-project-filter="major">大调</button>
                 <button type="button" data-project-filter="minor">小调</button>
+                <button type="button" data-project-filter="unknown">未识别调性</button>
               </div>
               <label class="project-search">
                 <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -401,6 +403,7 @@
               <h2>暂无作品</h2>
               <p>录制一段哼唱或载入示例，识别完成后就能将它保存到这里。</p>
               <div class="empty-actions">
+                <button class="outline-action" id="projectClearFilter" type="button" hidden>清除筛选</button>
                 <button class="solid-action" id="emptyBackBtn" type="button">去创作台</button>
                 <button class="outline-action" id="emptyDemoBtn" type="button">载入示例旋律</button>
               </div>
@@ -465,7 +468,7 @@
               <div id="labSamplePacks" class="lab-rack-libraries"></div>
               <div class="lab-browser-tip">
                 <span>⌘</span>
-                <p>可以用键盘 <b>A–K</b> 演奏<br />空格试听一段琶音</p>
+                <p>白键 <b>A–K</b>，黑键 <b>W / E / T / Y / U</b><br />空格试听一段琶音</p>
               </div>
             </aside>
 
@@ -552,6 +555,7 @@
                   <button class="solid-action" type="button" id="labRecordButton" aria-pressed="false">开始录音</button>
                   <button class="outline-action" type="button" id="labSaveRecording" hidden>保存到编曲素材库</button>
                   <a class="outline-action" id="labDownloadRecording" hidden>下载录音</a>
+                  <button class="outline-action" type="button" id="labDiscardRecording" hidden>清除录音预览</button>
                   <button class="outline-action" type="button" id="labDownloadMidi" hidden>下载 MIDI</button>
                 </div>
                 <audio id="labRecordingPlayer" aria-label="试听即兴录音" controls hidden></audio>
@@ -628,7 +632,7 @@
               </div>
               <label class="sound-search">
                 <span class="sr-only">搜索采样</span>
-                <input id="soundLibrarySearch" type="search" placeholder="搜索音色、用途或许可证" />
+                <input id="soundLibrarySearch" type="search" placeholder="搜索名称、乐器或用途" />
               </label>
             </div>
             <div class="sound-result-bar">
@@ -665,7 +669,7 @@
             </div>
             <div class="arrangement-actions">
               <button class="outline-action" id="arrangeBrowseDemo" type="button">示范曲</button>
-              <button class="outline-action" id="arrangeOpenAssistant" type="button" aria-controls="arrangementAIPanel">AI 助手</button>
+              <button class="outline-action" id="arrangeOpenAssistant" type="button" aria-controls="assistantSidebar" aria-expanded="false">AI 助手</button>
               <button class="outline-action" id="arrangeAutoFillBtn" type="button">智能配器</button>
               <button class="solid-action" id="addTrackBtn" type="button">＋ 添加音轨</button>
             </div>
@@ -1091,7 +1095,8 @@
                   <button type="button" id="scoreNext" aria-label="下一页">›</button>
                   <button type="button" id="scoreZoomOut" aria-label="缩小">−</button>
                   <button type="button" id="scoreFit" title="重置为适应窗口">适应窗口</button>
-                  <button type="button" id="scoreZoomIn" aria-label="放大">＋</button>
+                  <button type="button" id="scoreZoomIn" aria-label="放大原谱">＋</button>
+                  <button type="button" id="scoreOriginalPan" aria-pressed="false">拖动</button>
                 </div>
               </header>
               <div class="score-viewport" id="scoreViewport" aria-label="原稿预览" tabindex="0">
@@ -1142,7 +1147,20 @@
                 <ul id="scoreRecognitionNotes" hidden></ul>
               </div>
               <p id="scoreDigitalEmpty">打开 MusicXML 即可显示五线谱。</p>
-              <div id="scoreNotation" class="score-notation" aria-label="数字五线谱" hidden></div>
+              <div id="scoreNotationTools" class="score-tools score-notation-tools" role="group" aria-label="数字乐谱工具" hidden>
+                <button id="scoreNotationPlay" type="button" class="score-primary" disabled>播放</button>
+                <button id="scoreNotationStop" type="button" disabled>停止</button>
+                <button id="scoreNotationMetronome" type="button" aria-pressed="false" disabled>节拍器</button>
+                <label id="scorePreviewTempoField" hidden>起始速度 <input id="scorePreviewTempo" type="number" min="10" max="400" step="1" aria-label="数字乐谱起始 BPM" /> BPM</label>
+                <button id="scoreNotationUndo" type="button" disabled>撤销</button>
+                <button id="scoreNotationRedo" type="button" disabled>重做</button>
+                <button id="scoreNotationZoomOut" type="button" aria-label="缩小数字乐谱">−</button>
+                <button id="scoreNotationFit" type="button" aria-label="数字乐谱适应窗口" title="重置为适应窗口">适应窗口</button>
+                <button id="scoreNotationZoomIn" type="button" aria-label="放大数字乐谱">＋</button>
+                <button id="scoreNotationPan" type="button" aria-pressed="false">拖动</button>
+                <p id="scoreNotationStatus" role="status" hidden></p>
+              </div>
+              <div id="scoreNotation" class="score-notation" role="region" tabindex="0" aria-label="数字五线谱" hidden></div>
               <details id="scoreEdit" class="score-meta" hidden>
                 <summary>纠正音高</summary>
                 <div class="score-edit">
@@ -1378,8 +1396,8 @@
     <script src="drums.js?v=timeline-transport1"></script>
     <script src="performance.js?v=keyboard-harmony1"></script>
     <script src="pitch-detector.js?v=yin3"></script>
-    <script src="pitch-client.js?v=vocal-body1"></script>
-    <script src="pitch-analysis.js?v=vocal-body1"></script>
+    <script src="pitch-client.js?v=vocal-body2"></script>
+    <script src="pitch-analysis.js?v=vocal-body2"></script>
     <script src="recognition.js?v=vocal-body1"></script>
     <script src="piano-roll.js?v=clip-add1"></script>
     <script src="pitch-editor.js?v=studio-toolbar1"></script>
@@ -1418,6 +1436,6 @@
     <script src="source-instruments.js?v=sample-packs1"></script>
   <script src="dx7-playable-library.js?v=afterglow1"></script><script src="arrangement-piano-roll.js?v=clip-add1"></script><script src="workspace-pages.js?v=open-samples1"></script><script src="local-audio-workers.js?v=3"></script><script src="transcription-core.js?v=20261113"></script><script src="transcription.js?v=melody-mode1"></script><script src="external-midi.js?v=lab-takes1"></script><script src="arrangement-additions.js?v=lab-chat1"></script>
   <script src="stem-separation.js?v=3"></script>
-  <script src="workspace-toolbar.js?v=1"></script>
+  <script type="module" src="workspace-toolbar.mjs"></script>
   </body>
 </html>

@@ -5,7 +5,7 @@ function restoreBeforeTemplate(){
 }
 let loopSelection = null;
 let sectionLoopEnabled = false;
-let renderedSectionChips = null;
+let renderSectionChips;
 let barLoop = null;
 let barLoopTargets = [];
 function activeArrangementLoop() {
@@ -46,15 +46,7 @@ function renderArrangementSectionControls(){
  }
  const scale = arrangement.baseBpm / arrangement.bpm;
  const sections = arrangement.sections || [];
- const chips = performanceElement('arrangementSections');
- const html = sections.map((section, index) => `<button type="button" data-arrange-section="${index}">${escapeHtml(section.name)}<small>${formatTime(section.start * scale,true)}</small></button>`).join('');
- if (renderedSectionChips !== html) {
-  chips.innerHTML = html;
-  renderedSectionChips = html;
- }
- for (const [index, chip] of Array.from(chips.children).entries()) {
-  chip.setAttribute('aria-pressed', String(index === loopSelection?.index));
- }
+ renderSectionChips?.(sections.map(section=>({name:section.name,time:formatTime(section.start*scale,true)})),loopSelection?.index);
  const button = performanceElement('arrangementLoopBtn');
  button.disabled = !range;
  button.setAttribute('aria-pressed',String(sectionLoopEnabled));
@@ -83,7 +75,12 @@ function updateTemplateSection(time){
  if(performanceElement('templateNowPlaying').textContent!==label)performanceElement('templateNowPlaying').textContent=label;
 }
 function setupArrangementTemplates(){
- performanceElement('arrangementSections').addEventListener('click',event=>{
+ const sectionContainer=performanceElement('arrangementSections');
+ import('./workspace-toolbar.mjs').then(({createArrangementSections})=>{
+  renderSectionChips=createArrangementSections(sectionContainer);
+  renderArrangementSectionControls();
+ }).catch(error=>console.error('段落工具加载失败',error));
+ sectionContainer.addEventListener('click',event=>{
   const button=event.target.closest('[data-arrange-section]');
   if(!button || performanceInput.recording || performanceInput.preparing)return;
   barLoop=null;
@@ -130,48 +127,17 @@ function setupArrangementTemplates(){
 // Schedule a short window of notes rather than allocating an entire song's voices at once.
 function startArrangementScheduler(tracks,startAt,speedScale,offset=0,end=Infinity,loopStart=null){
  window.clearInterval(arrangement.scheduleTimer);
- const createStreams=from=>tracks.map(track=>({
-  track,
-  notes:track.notes.filter(note=>note.start<end&&note.start+note.duration>from).map(note=>({...note})).sort((a,b)=>a.start-b.start),
-  clips:(track.audioClips||[]).filter(clip=>clip.start<end&&clip.start+MeldMaterialCore.clipDuration(clip,arrangement.baseBpm,arrangement.bpm)>from).map(clip=>({...clip})).sort((a,b)=>a.start-b.start),
-  noteIndex:0,clipIndex:0
- }));
  const context=getAudioContext();
- const loopDuration=(end-loopStart)*speedScale;
- const repeating=loopStart!==null&&Number.isFinite(loopDuration)&&loopDuration>0;
- const cycleStreams=repeating?createStreams(loopStart):null;
- let streams=repeating&&offset===loopStart?cycleStreams:createStreams(offset);
- function schedulePass(){
-  const now=offset+Math.max(0,context.currentTime-startAt)/speedScale,horizon=offset+(context.currentTime+.35-startAt)/speedScale;
-  for(const stream of streams)while(stream.noteIndex<stream.notes.length && stream.notes[stream.noteIndex].start<=horizon){
-   const note=stream.notes[stream.noteIndex++];if(note.start+note.duration<now-.05)continue;
-   const from=Math.max(offset,note.start),when=Math.max(context.currentTime+.005,startAt+(from-offset)*speedScale);
-   scheduleArrangementTrackNote(stream.track,{...note,slideProgress:(from-note.start)/note.duration,duration:Math.min(end-from,Math.max(.025,note.start+note.duration-from))*speedScale},when);
-  }
-  for (const stream of streams) while (stream.clipIndex<stream.clips.length && stream.clips[stream.clipIndex].start<=horizon) {
-   const clip=stream.clips[stream.clipIndex++];
-   const window=MeldMaterialCore.sourceWindow(clip,offset,speedScale);
-   if (!window || clip.start+MeldMaterialCore.clipDuration(clip,arrangement.baseBpm,arrangement.bpm)<now-.05) continue;
-   const when=Math.max(context.currentTime+.005,startAt+(window.from-offset)*speedScale);
-   scheduleMaterialAudio(stream.track,clip,when,offset,speedScale,end);
-  }
- }
- const schedule=()=>{
-  schedulePass();
-  if(repeating){
-   let nextAt=startAt+(end-offset)*speedScale;
-   while(nextAt<=context.currentTime+.35){
-    const skipped=Math.max(0,Math.floor((context.currentTime-nextAt)/loopDuration));
-    startAt=nextAt+skipped*loopDuration;
-    offset=loopStart;
-    streams=cycleStreams;
-    for(const stream of streams)stream.noteIndex=stream.clipIndex=0;
-    schedulePass();
-    nextAt=startAt+loopDuration;
-   }
-  }
-  arrangement.nodes=arrangement.nodes.filter(node=>!node.meldEnded);
-  state.playNodes=state.playNodes.filter(node=>!node.meldEnded);
- };
- schedule();arrangement.scheduleTimer=window.setInterval(schedule,25);
+ arrangement.scheduleTimer=MeldArrangementAudio.startScheduler({
+  tracks,startAt,scale:speedScale,offset,end,loopStart,
+  now:()=>context.currentTime,
+  clipDuration:clip=>MeldMaterialCore.clipDuration(clip,arrangement.baseBpm,arrangement.bpm),
+  clipStart:(clip,from,scale)=>MeldMaterialCore.sourceWindow(clip,from,scale)?.from,
+  playNote:scheduleArrangementTrackNote,
+  playClip:scheduleMaterialAudio,
+  prune(){
+   arrangement.nodes=arrangement.nodes.filter(node=>!node.meldEnded);
+   state.playNodes=state.playNodes.filter(node=>!node.meldEnded);
+  },
+ });
 }

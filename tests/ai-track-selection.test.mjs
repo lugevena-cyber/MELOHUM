@@ -39,6 +39,15 @@ test('long track rewrites produce offset segments while tone-only edits skip not
  assert.deepEqual(Array.from(sent.trackEdits[0].details.instruments,x=>x.id),['flute']);
  context.prompt.value='重写选中轨道的旋律，音色不变';vm.runInContext('submitPrompt()',context);
  assert.deepEqual(Array.from(sent.trackEdits[0].segments,x=>[x.startBar,x.bars]),[[0,32],[64,12]]);
+ track.notes=Array.from({length:144},(_,i)=>({midi:60,start:i*.2,duration:.1}));
+ vm.runInContext('submitPrompt()',context);
+ const segments=sent.trackEdits[0].segments;
+ assert.ok(segments.length>1);
+ assert.ok(segments.every(segment=>segment.notes.length<=128));
+ assert.equal(segments.reduce((sum,segment)=>sum+segment.notes.length,0),144);
+ track.notes=Array.from({length:129},()=>({midi:60,start:0,duration:.1}));
+ assert.throws(()=>vm.runInContext('submitPrompt()',context),/单小节超过 128/);
+
 });
 test('AI target selection survives rendering, excludes deleted tracks, and resets on project change',()=>{
  const tracks=[{id:'a',name:'鼓'},{id:'b',name:'贝斯'}],output={};

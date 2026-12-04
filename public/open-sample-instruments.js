@@ -2,6 +2,7 @@
 const openSamples = [
   {
     file: "upright-piano-c4.ogg",
+    en: "UPRIGHT PIANO",
     rootMidi: 60,
     name: "立式钢琴",
     category: "keys",
@@ -13,6 +14,7 @@ const openSamples = [
   },
   {
     file: "steel-guitar-a3.ogg",
+    en: "STEEL-STRING GUITAR",
     rootMidi: 57,
     name: "钢弦木吉他",
     category: "guitar",
@@ -24,6 +26,7 @@ const openSamples = [
   },
   {
     file: "thick-synth-bass-c.flac",
+    en: "THICK SYNTH BASS",
     rootMidi: 36,
     name: "厚声合成贝斯",
     category: "bass",
@@ -35,6 +38,7 @@ const openSamples = [
   },
   {
     file: "heavy-kick.flac",
+    en: "HEAVY KICK",
     name: "重底鼓",
     category: "drums",
     detail: "单击 · FLAC",
@@ -45,6 +49,7 @@ const openSamples = [
   },
   {
     file: "hard-snare.flac",
+    en: "HARD SNARE",
     name: "重击军鼓",
     category: "drums",
     detail: "单击 · FLAC",
@@ -55,6 +60,7 @@ const openSamples = [
   },
   {
     file: "closed-hi-hat.flac",
+    en: "CLOSED HI-HAT",
     name: "闭合踩镲",
     category: "drums",
     detail: "单击 · FLAC",
@@ -65,6 +71,7 @@ const openSamples = [
   },
   {
     file: "tr808-rimshot.wav",
+    en: "TR-808 RIMSHOT",
     name: "TR-808 边击",
     category: "drums",
     detail: "单击 · WAV · 44.1 kHz",
@@ -75,6 +82,7 @@ const openSamples = [
   },
   {
     file: "tr808-clap.wav",
+    en: "TR-808 CLAP",
     name: "TR-808 拍手",
     category: "drums",
     detail: "单击 · WAV · 44.1 kHz",
@@ -85,6 +93,7 @@ const openSamples = [
   },
   {
     file: "tr808-open-hat.wav",
+    en: "TR-808 OPEN HI-HAT",
     name: "TR-808 开镲",
     category: "drums",
     detail: "单击 · WAV · 44.1 kHz",
@@ -95,6 +104,7 @@ const openSamples = [
   },
   {
     file: "ambient-drone.flac",
+    en: "AMBIENT DRONE",
     name: "持续氛围音",
     category: "ambient",
     detail: "持续音 · FLAC",
@@ -110,7 +120,7 @@ const openSampleFamilies = { keys: "keys", guitar: "strings", bass: "bass", drum
 for (const sample of openSamples) {
   sample.id = "sample-" + sample.file.replace(/\.[^.]+$/, "");
   EXTRA_INSTRUMENTS.push({
-    id: sample.id, name: sample.name, en: sample.keywords, desc: sample.use, color: "#b3a8ff",
+    id: sample.id, name: sample.name, en: sample.en, desc: sample.use, color: "#b3a8ff",
     icon: '<svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 11v6m6-10v14m6-17v20m6-13v6"/></svg>',
     sampleFamily: openSampleFamilies[sample.category], recordedSource: true,
     samplePack: sample.source.startsWith("Michael Fischer /") ? "Fischer TR-808" : sample.source.split(" / ")[0],

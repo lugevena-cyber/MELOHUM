@@ -463,7 +463,6 @@ let arrangement = {
   baseBpm: 84,
   duration: 12,
   isPlaying: false,
-  startTime: 0,
   playhead: 0,
   nodes: [],
   raf: null,
@@ -858,23 +857,38 @@ function frequencyToPitchData(frequency, confidence) {
   return { midi, exactMidi: smoothedPitch, cents, confidence, frequency };
 }
 
+let latestLivePitchFrame = null;
+
+function runLivePitchFrame(frame) {
+  if(!state.isRecording||frame.generation!==livePitchGeneration)return;
+  livePitchBusy=true;
+  MeldPitchClient.detect(frame.input.slice(),frame.rate).then(pitch=>{
+    if(state.isRecording&&frame.generation===livePitchGeneration)acceptLivePitch(pitch,frame.time,frame.rms);
+  }).catch(()=>{
+    if(state.isRecording&&frame.generation===livePitchGeneration)acceptLivePitch(detectPitchYin(frame.input,frame.rate),frame.time,frame.rms);
+  }).finally(()=>{
+    if(frame.generation!==livePitchGeneration)return;
+    livePitchBusy=false;
+    const next=latestLivePitchFrame;
+    latestLivePitchFrame=null;
+    if(next)runLivePitchFrame(next);
+  });
+}
+
 function processLiveAudio() {
   if (!analyser || !state.isRecording) return;
   const now = (performance.now() - recordStartedAt) / 1000;
-  if(livePitchBusy||now-lastLiveDetection<.025)return;
+  if(now-lastLiveDetection<.015)return;
   lastLiveDetection=now;
   const buffer=livePitchBuffer?.length===analyser.fftSize?livePitchBuffer:(livePitchBuffer=new Float32Array(analyser.fftSize));
   analyser.getFloatTimeDomainData(buffer);
   const rms=calculateRms(buffer);updateLevelMeter(rms);
-  const rate=audioContext.sampleRate,generation=livePitchGeneration;
+  const rate=audioContext.sampleRate;
   const time=Math.max(0,now-buffer.length/rate/2);
   if(window.MeldPitchClient&&!MeldPitchClient.legacy()){
-    livePitchBusy=true;
-    MeldPitchClient.detect(buffer.slice(),rate).then(pitch=>{
-      if(state.isRecording&&generation===livePitchGeneration)acceptLivePitch(pitch,time,rms);
-    }).catch(()=>{
-      if(state.isRecording&&generation===livePitchGeneration)acceptLivePitch(detectPitchYin(buffer,rate),time,rms);
-    }).finally(()=>{if(generation===livePitchGeneration)livePitchBusy=false;});
+    const frame={input:buffer.slice(),rate,time,rms,generation:livePitchGeneration};
+    if(livePitchBusy)latestLivePitchFrame=frame;
+    else runLivePitchFrame(frame);
   }else acceptLivePitch(detectPitchYin(buffer,rate),time,rms);
   updateRecordingUI(now);drawVisualizer(now);
 }
@@ -971,6 +985,52 @@ function createStudioRecorder(stream) {
   return new Recorder(stream);
 }
 
+let studioPcmCapture = null;
+
+function startStudioPcmCapture(context, input) {
+  if(studioRecordRaw || !context.createScriptProcessor)return;
+  try{
+    const processor=context.createScriptProcessor(4096,1,1);
+    const sink=context.createGain();
+    sink.gain.value=0;
+    const capture={processor,sink,rate:context.sampleRate,frames:[],length:0};
+    studioPcmCapture=capture;
+    processor.onaudioprocess=event=>{
+      if(!state.isRecording||studioPcmCapture!==capture)return;
+      const remaining=Math.floor(capture.rate*45)-capture.length;
+      if(remaining<=0)return;
+      const input=event.inputBuffer.getChannelData(0);
+      const frame=input.slice(0,remaining);
+      capture.frames.push(frame);
+      capture.length+=frame.length;
+    };
+    input.connect(processor);
+    processor.connect(sink);
+    sink.connect(context.destination);
+  }catch{
+    stopStudioPcmCapture();
+  }
+}
+
+function stopStudioPcmCapture(){
+  const capture=studioPcmCapture;
+  studioPcmCapture=null;
+  if(!capture)return null;
+  capture.processor.onaudioprocess=null;
+  capture.processor.disconnect();
+  capture.sink.disconnect();
+  return capture;
+}
+
+function studioPcmBuffer(capture){
+  if(!capture?.length)return null;
+  const buffer=getAudioContext().createBuffer(1,capture.length,capture.rate);
+  const channel=buffer.getChannelData(0);
+  let offset=0;
+  for(const frame of capture.frames){channel.set(frame,offset);offset+=frame.length;}
+  return buffer;
+}
+
 async function startRecording() {
   if (state.isAnalyzing || isRequestingMicrophone) return;
   if (state.isRecording) {
@@ -995,8 +1055,9 @@ async function startRecording() {
     microphoneStream = await navigator.mediaDevices.getUserMedia({
       audio: {
         ...(input ? { deviceId: { exact: input } } : {}),
-        echoCancellation: false,
-        noiseSuppression: false,
+        latency:{ideal:.01},
+        echoCancellation: document.getElementById("studioEchoCancellation").checked,
+        noiseSuppression: document.getElementById("studioNoiseSuppression").checked,
         autoGainControl: false,
         channelCount: { ideal: studioRecordRaw ? 2 : 1 },
       },
@@ -1005,9 +1066,10 @@ async function startRecording() {
     void refreshStudioAudioInputs();
     sourceNode = context.createMediaStreamSource(microphoneStream);
     analyser = context.createAnalyser();
-    analyser.fftSize = window.MELD_PITCH_CONFIG?.legacy?2048:4096;
+    analyser.fftSize = MeldPitchAnalysis.legacy()?2048:4096;
     analyser.smoothingTimeConstant = 0.15;
     sourceNode.connect(analyser);
+    startStudioPcmCapture(context,sourceNode);
 
     recordedChunks = [];
     mediaRecorder = null;
@@ -1039,7 +1101,7 @@ async function startRecording() {
     currentPitch = null;
     lastPitchAt = 0;
     pendingDisplayMidi = null;
-    fallbackPitchTracker = window.MELD_PITCH_CONFIG?.legacy
+    fallbackPitchTracker = MeldPitchAnalysis.legacy()
       ? null : window.MeldPitchDetector?.createTracker();
     livePitchGeneration++;livePitchBusy=false;lastLiveDetection=-1;
     window.MeldPitchClient?.reset();
@@ -1100,19 +1162,24 @@ function stopRecording() {
   }
 }
 
+function setStudioRecordingSource(blob,recovered=false){
+  state.audioBlob=blob;
+  if(state.audioUrl)URL.revokeObjectURL(state.audioUrl);
+  state.audioUrl=URL.createObjectURL(blob);
+  state.sourceName="录音 "+new Date().toLocaleString("zh-CN",{hour12:false});
+  state.sourceType="record";
+  els.sourceAudio.src=state.audioUrl;
+  els.sourceFileName.textContent=state.sourceName;
+  els.sourceFileMeta.textContent=recovered?"原声录音 · PCM 恢复版":"原声录音";
+  els.sourcePlayer.classList.add("visible");
+}
+
 async function finalizeRecording() {
+  const pcm=stopStudioPcmCapture();
   if (recordedChunks.length) {
-    state.audioBlob = new Blob(recordedChunks, {
-      type: recordedChunks.find(chunk => chunk.type)?.type || mediaRecorder?.mimeType || "",
-    });
-    if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
-    state.audioUrl = URL.createObjectURL(state.audioBlob);
-    state.sourceName = "录音 " + new Date().toLocaleString("zh-CN", {hour12:false});
-    state.sourceType = "record";
-    els.sourceAudio.src = state.audioUrl;
-    els.sourceFileName.textContent = state.sourceName;
-    els.sourceFileMeta.textContent = "原声录音";
-    els.sourcePlayer.classList.add("visible");
+    setStudioRecordingSource(new Blob(recordedChunks,{
+      type:recordedChunks.find(chunk=>chunk.type)?.type||mediaRecorder?.mimeType||""
+    }));
   }
 
   stopMicrophone();
@@ -1124,7 +1191,11 @@ async function finalizeRecording() {
     let decoded = null;
     if (state.audioBlob?.size) {
       try { decoded = await getAudioContext().decodeAudioData(await state.audioBlob.arrayBuffer()); }
-      catch (error) { console.warn('录音解码失败，使用实时音高记录', error); }
+      catch (error) { console.warn('录音容器解码失败，将尝试使用 PCM 备份', error); }
+    }
+    if(!decoded){
+      decoded=studioPcmBuffer(pcm);
+      if(decoded)setStudioRecordingSource(encodeAudioWav(decoded),true);
     }
     if (decoded) {
       state.audioBuffer = decoded;
@@ -1147,6 +1218,8 @@ async function finalizeRecording() {
 }
 
 function stopMicrophone() {
+  stopStudioPcmCapture();
+  latestLivePitchFrame=null;
   if (microphoneStream) {
     microphoneStream.getTracks().forEach((track) => track.stop());
     microphoneStream = null;
@@ -1186,7 +1259,7 @@ function clearSessionData(fullReset = true, preserveArrangement = false) {
   state.rhythmHits = [];
   state.analysisProfile = null;
   state.analysisOnsetFirst = null;
-  recognitionUI.undo = null;
+  recognitionUI.undo.length = 0;
   state.demoMode = false;
   if (!preserveArrangement) {
     arrangement.tracks = []; arrangement.sections = []; arrangement.templateMeta = null;
@@ -1231,6 +1304,7 @@ function resetAnalysis() {
   els.noteCount.textContent = "0";
   els.rangeStat.textContent = "—";
   els.confidenceStat.textContent = "—";
+  document.getElementById("keyConfidenceLabel").textContent = "可信度";
   els.relatedKey.textContent = "等待旋律";
   els.analysisStatus.textContent = "等待分析";
   els.analysisStatus.classList.remove("ready");
@@ -1468,7 +1542,7 @@ function resampleMono(audioBuffer, targetRate = 16000) {
   return result;
 }
 
-async function analyzeAudioBuffer(audioBuffer, sourceType = 'upload') {
+async function analyzeAudioBuffer(audioBuffer, sourceType = 'upload', manualKey = null) {
   await new Promise((resolve) => requestAnimationFrame(resolve));
   const profileId = window.MeldPitchAnalysis.profile(state.recognitionProfile).id;
   let samples=[],voiced=0;
@@ -1477,7 +1551,7 @@ async function analyzeAudioBuffer(audioBuffer, sourceType = 'upload') {
   }
   if(!samples.length){
     const sampleRate=16000;
-    const mono=window.MELD_PITCH_CONFIG?.legacy?resampleMono(audioBuffer,sampleRate):MeldPitchDetector.resample(resampleMono(audioBuffer,audioBuffer.sampleRate),audioBuffer.sampleRate,sampleRate);
+    const mono=MeldPitchDetector.resample(resampleMono(audioBuffer,audioBuffer.sampleRate),audioBuffer.sampleRate,sampleRate);
     let count=0;
     for(const sample of MeldPitchAnalysis.frames(mono,sampleRate,profileId)){
       samples.push(sample);if(++count%8===0)await new Promise(resolve=>setTimeout(resolve,0));
@@ -1493,7 +1567,7 @@ async function analyzeAudioBuffer(audioBuffer, sourceType = 'upload') {
     showToast('没有找到清晰的单音旋律，请尝试清唱或减小背景音乐');
     return false;
   }
-  return await analyzeSamples(samples, Math.min(audioBuffer.duration, 45), sourceType);
+  return await analyzeSamples(samples, Math.min(audioBuffer.duration, 45), sourceType, manualKey);
 }
 
 function pitchClassDistance(first, second) {
@@ -1589,7 +1663,7 @@ function estimateKey(samples) {
   };
 }
 
-async function analyzeSamples(rawSamples, duration, sourceType) {
+async function analyzeSamples(rawSamples, duration, sourceType, manualKey = null) {
   state.isAnalyzing = true;
   state.samples = stabilizePitchSamples(rawSamples);
   state.duration = Math.max(1, duration || rawSamples[rawSamples.length - 1]?.t + 0.4 || 8);
@@ -1603,8 +1677,11 @@ async function analyzeSamples(rawSamples, duration, sourceType) {
   const profileId = window.MeldPitchAnalysis.profile(state.recognitionProfile).id;
   const result = window.MeldPitchAnalysis.analyze(rawSamples, profileId, {onsetFirst:state.recognitionOnsetFirst!==false});
   const extractedNotes = result.notes;
-  const key = estimateKey(state.recognitionOnsetFirst!==false ? reconstructSamples(extractedNotes) : state.samples);
-  const notes = makeMonophonicNotes(state.scaleSnap ? snapNotesToScale(extractedNotes, key) : extractedNotes);
+  const key = manualKey || estimateKey(state.recognitionOnsetFirst!==false ? reconstructSamples(extractedNotes) : state.samples);
+  const inputNotes = state.scaleSnap ? snapNotesToScale(extractedNotes, key) : extractedNotes;
+  const notes = makeMonophonicNotes(inputNotes);
+  const reducedToMonophonic = notes.length !== inputNotes.length ||
+    notes.some((note,index) => note.duration !== inputNotes[index].duration);
   if ((!notes.length || !key) && !result.rhythmHits.length) {
     state.isAnalyzing = false;
     syncMaterialCaptureState();
@@ -1640,7 +1717,7 @@ async function analyzeSamples(rawSamples, duration, sourceType) {
   syncStudioActionState();
   els.playLabel.textContent = `用${getInstrumentDefinition(state.instrument).name}试听`;
   els.playSubLabel.textContent = key ? `${getKeyLabel(key)} · 点击播放` : "先为节奏标记补充音高";
-  els.analysisStatus.textContent = "分析完成";
+  els.analysisStatus.textContent = ["分析完成",key?.manual&&"保留手动调性",reducedToMonophonic&&"已整理为单音旋律"].filter(Boolean).join(" · ");
   els.analysisStatus.classList.add("ready");
   els.canvasEmpty.classList.add("hidden");
   if (sourceType === "upload") {
@@ -1650,9 +1727,6 @@ async function analyzeSamples(rawSamples, duration, sourceType) {
   if(!notes.length){els.stageStateText.textContent='已识别闷音节奏';els.stageDetail.textContent=`${state.rhythmHits.length} 个起音待补音高`;els.analysisStatus.textContent='节奏已识别 · 音高待指定';}
   renderRecognitionControls();
   drawVisualizer(0);
-  window.setTimeout(() => {
-    if (state.notes.length && !state.isPlaying) playMelody(0);
-  }, 240);
   return true;
 }
 
@@ -1667,9 +1741,10 @@ function usesFlatSpelling(key) {
 }
 
 function updateAnalysisUI(key, notes, duration) {
-  const keyLabel = getKeyLabel(key);
-  const keyShort = `${NOTE_NAMES[key.tonic]}${key.mode === "major" ? "" : "m"}`;
-  const noteNames = usesFlatSpelling(key) ? NOTE_NAMES_FLAT : NOTE_NAMES;
+  const flat = usesFlatSpelling(key);
+  const keyLabel = getKeyLabel(key, flat);
+  const noteNames = flat ? NOTE_NAMES_FLAT : NOTE_NAMES;
+  const keyShort = `${noteNames[key.tonic]}${key.mode === "major" ? "" : "m"}`;
   const scaleData = SCALE_STEPS[key.mode].map((step) => {
     const pitchClass = (key.tonic + step) % 12;
     return { pitchClass, name: noteNames[pitchClass] };
@@ -1680,7 +1755,7 @@ function updateAnalysisUI(key, notes, duration) {
   );
   const low = noteNameFromMidi(notes.length ? Math.min(...notes.map((note) => note.midi)) : 60);
   const high = noteNameFromMidi(notes.length ? Math.max(...notes.map((note) => note.midi)) : 60);
-  const confidencePercent = Math.round(key.confidence * 100);
+  const confidencePercent = key.manual ? 0 : Math.round((key.confidence || 0) * 100);
 
   els.headerKey.textContent = keyShort;
   els.headerKeyNote.textContent = `${keyLabel} · ${
@@ -1696,23 +1771,48 @@ function updateAnalysisUI(key, notes, duration) {
   els.scaleNotes.innerHTML = scaleData
     .map(
       (note, index) =>
-        `<span class="${usedPitchClasses.has(note.pitchClass) ? "detected " : ""}${index === 0 ? "root" : ""}" data-pitch-class="${note.pitchClass}">${note.name}</span>`
+        `<button type="button" class="${usedPitchClasses.has(note.pitchClass) ? "detected " : ""}${index === 0 ? "root" : ""}" data-pitch-class="${note.pitchClass}" data-harmony-degree="${index}" aria-label="试听单音 ${note.name}">${note.name}</button>`
     )
     .join("");
   const editorHarmony=MeldPianoRollCore.harmonyData(key);
-  els.canvasScaleRail.innerHTML = scaleData
-    .map(
-      (note, index) =>
-        `<span class="${usedPitchClasses.has(note.pitchClass) ? "detected " : ""}${index === 0 ? "root" : ""}" data-pitch-class="${note.pitchClass}">${note.name}<b class="piano-chord-label">${MeldPianoRollCore.harmonyAt(editorHarmony,60+note.pitchClass).symbol}</b></span>`
-    )
-    .join("");
+  els.canvasScaleRail.innerHTML = '<small>调内和弦 · 点击试听</small>'+scaleData
+    .map((note,index)=>{
+      const symbol=MeldPianoRollCore.harmonyAt(editorHarmony,60+note.pitchClass).symbol;
+      return `<button type="button" class="${index===0?'root':''}" data-harmony-degree="${index}" aria-label="试听和弦 ${symbol}"><span>${note.name}</span><b>${symbol}</b></button>`;
+    }).join('');
   els.canvasScaleRail.classList.add("visible");
   els.noteCount.textContent = String(notes.length);
   els.rangeStat.textContent = `${low.name}${low.octave}–${high.name}${high.octave}`;
-  els.confidenceStat.textContent = `${confidencePercent}%`;
+  els.confidenceStat.textContent = key.manual ? "手动" : `${confidencePercent}%`;
+  document.getElementById("keyConfidenceLabel").textContent = key.manual ? "调性来源" : "可信度";
   els.relatedKey.textContent =
-    `${NOTE_NAMES[key.related.tonic]} ${key.related.mode === "major" ? "大调" : "小调"} · 近关系调`;
+    `${getKeyLabel(key.related, usesFlatSpelling(key.related))} · 关系调`;
   els.durationLabel.textContent = formatTime(Math.max(8, duration));
+}
+
+async function previewStudioHarmony(degree,chord,button){
+  const key=state.key;
+  const harmony=key&&MeldPianoRollCore.harmonyData(key);
+  if(!harmony||!Number.isInteger(degree)||degree<0||degree>=harmony.scale.length||state.isRecording||state.isAnalyzing)return;
+  stopMelodyPlayback();
+  const token=state.melodyLoadToken;
+  const context=getAudioContext();
+  try{
+    if(context.state!=="running"&&!(await resumePlaybackAudio(context)))return;
+    if(!sampledInstrumentReady("piano",context))await prepareSampledInstrument("piano",context);
+    if(token!==state.melodyLoadToken||key!==state.key||state.currentView!=="studio"||state.isRecording)return;
+    const offsets=chord?[0,2,4,6]:[0];
+    const when=context.currentTime+.02;
+    offsets.forEach(offset=>{
+      const index=degree+offset;
+      const midi=60+harmony.tonic+harmony.scale[index%7]+12*Math.floor(index/7);
+      scheduleInstrumentNote("piano",midi,when,chord ? .65 : .42,chord ? .56 : .8);
+    });
+    button.classList.add("auditioning");
+    setTimeout(()=>button.classList.remove("auditioning"),650);
+  }catch(error){
+    if(token===state.melodyLoadToken)showToast("无法试听，请重试："+error.message);
+  }
 }
 
 function highlightActiveScaleNote(midi) {
@@ -2740,18 +2840,28 @@ function loadProjects() {
   }
 }
 
-function persistProjects() {
+async function persistProjects(changedProjects = projects) {
   if (cloudEnabled && cloudSession) {
-    cacheBackendCollection('projects',projects);
+    cacheBackendCollection('projects', projects);
     updateCloudState("syncing");
-    if(isLocalBackend())return window.MeldCloud.upsertProjects(projects,cloudSession).then(()=>{workspaceSync.lastSaved=Date.now();workspaceSync.error='';updateCloudState('connected');renderBackendStatus();return true;}).catch(error=>{workspaceSync.error=error.message;updateCloudState('error');renderBackendStatus();showToast('作品尚未保存到数据库：'+error.message);return false;});
-    window.MeldCloud.upsertProjects(projects, cloudSession)
-      .then(() => updateCloudState("connected"))
-      .catch((error) => {
-        updateCloudState("error");
-        showToast(`作品同步失败：${error.message}`);
-      });
-    return true;
+    try {
+      await window.MeldCloud.upsertProjects(changedProjects, cloudSession);
+      if (isLocalBackend()) {
+        workspaceSync.lastSaved = Date.now();
+        workspaceSync.error = '';
+        renderBackendStatus();
+      }
+      updateCloudState("connected");
+      return true;
+    } catch (error) {
+      if (isLocalBackend()) {
+        workspaceSync.error = error.message;
+        renderBackendStatus();
+      }
+      updateCloudState("error");
+      showToast(`作品同步失败：${error.message}`);
+      return false;
+    }
   }
   try {
     localStorage.setItem(PROJECT_STORAGE_KEY, JSON.stringify(projects));
@@ -2926,6 +3036,7 @@ function renderProjects() {
     .filter((project) => {
       if (projectFilter === "major" && project.key?.mode !== "major") return false;
       if (projectFilter === "minor" && project.key?.mode !== "minor") return false;
+      if (projectFilter === "unknown" && project.key) return false;
       if (!query) return true;
       const instrument = getInstrumentDefinition(project.instrument);
       const haystack = [
@@ -2933,6 +3044,7 @@ function renderProjects() {
         project.memo,
         project.key ? getKeyLabel(project.key) : "",
         instrument?.name || "",
+        ...(project.arrangement || []).flatMap(track=>[track.name,track.instrumentName,getInstrumentDefinition(track.instrument)?.name]),
       ]
         .join(" ")
         .toLowerCase();
@@ -2976,13 +3088,22 @@ function renderProjects() {
     .join("");
 
   els.projectEmpty.hidden = filtered.length > 0;
+  const filteredOut=projects.length>0&&!filtered.length;
+  els.projectEmpty.querySelector("h2").textContent=filteredOut?"没有匹配的作品":"暂无作品";
+  els.projectEmpty.querySelector("p").textContent=filteredOut?
+    "试试其他关键词，或清除调性筛选。":"录制一段哼唱或载入示例，识别完成后就能将它保存到这里。";
+  document.getElementById("projectClearFilter").hidden=!filteredOut;
   els.projectGrid.hidden = filtered.length === 0;
   if (projectPreview && !filtered.some(project => project.id === projectPreview.id)) stopProjectPreview();
   updateProjectPreviewButtons();
 }
 
+function hasProjectContent() {
+  return Boolean(state.notes.length || state.rhythmHits?.length || arrangement.tracks.some(MeldMaterialCore.hasContent));
+}
+
 function openProjectDialog(mode, projectId = null) {
-  if (mode !== "rename" && !state.notes.length && !state.rhythmHits?.length && !arrangement.tracks.some(MeldMaterialCore.hasContent)) {
+  if (mode !== "rename" && !hasProjectContent()) {
     showToast("先录制或载入一段旋律，再保存为作品");
     return;
   }
@@ -3050,7 +3171,7 @@ async function handleProjectFormSubmit(event) {
     project.title = title;
     project.memo = memo;
     project.updatedAt = Date.now();
-    if(!(await persistProjects()))return;
+    if(!(await persistProjects([project])))return;
     renderProjects();
     closeProjectDialog();
     showToast("作品信息已更新");
@@ -3097,7 +3218,7 @@ async function handleProjectFormSubmit(event) {
   } else {
     projects.push(project);
   }
-  if (!(await persistProjects())) return;
+  if (!(await persistProjects([project]))) return;
   state.activeProjectId = project.id;
   renderProjects();
   closeProjectDialog();
@@ -3222,7 +3343,7 @@ async function duplicateProject(projectId) {
     arrangement: (original.arrangement || []).map(cloneArrangementTrackData),
   };
   projects.push(copy);
-  if (!(await persistProjects())) return;
+  if (!(await persistProjects([copy]))) return;
   renderProjects();
   showToast("已创建一份作品副本");
 }
@@ -3231,23 +3352,41 @@ function askDeleteProject(projectId) {
   openDeleteProjectDialog(projectId);
 }
 
-function confirmDeleteProject() {
-  const deleted = projects.find((project) => project.id === pendingDeleteProjectId);
+async function confirmDeleteProject() {
   const deletedId = pendingDeleteProjectId;
-  projects = projects.filter((project) => project.id !== pendingDeleteProjectId);
-  if (cloudEnabled && cloudSession && deletedId) {
-    window.MeldCloud.deleteProject(deletedId).catch((error) => {
+  const deleted = projects.find(project => project.id === deletedId);
+  if (!deleted || els.deleteConfirmBtn.disabled) return;
+  const session = cloudSession;
+  const useCloud = cloudEnabled && Boolean(session);
+  els.deleteConfirmBtn.disabled = true;
+  try {
+    if (useCloud) await window.MeldCloud.deleteProject(deletedId);
+    if (cloudSession !== session) return;
+    const previous = projects;
+    projects = projects.filter(project => project.id !== deletedId);
+    if (useCloud) {
+      cacheBackendCollection('projects', projects);
+      updateCloudState("connected");
+    } else if (!(await persistProjects())) {
+      projects = previous;
+      return;
+    }
+    if (state.activeProjectId === deletedId) state.activeProjectId = null;
+    if (pendingDeleteProjectId === deletedId) {
+      pendingDeleteProjectId = null;
+      deleteDialogMode = "project";
+      els.deleteDialog.close();
+    }
+    renderProjects();
+    showToast(`已移除「${deleted.title}」`);
+  } catch (error) {
+    if (cloudSession === session) {
       updateCloudState("error");
       showToast(`云端删除失败：${error.message}`);
-    });
+    }
+  } finally {
+    els.deleteConfirmBtn.disabled = false;
   }
-  persistProjects();
-  if (state.activeProjectId === pendingDeleteProjectId) state.activeProjectId = null;
-  pendingDeleteProjectId = null;
-  deleteDialogMode = "project";
-  els.deleteDialog.close();
-  renderProjects();
-  showToast(deleted ? `已移除「${deleted.title}」` : "作品已移除");
 }
 
 function updateCloudState(status = "signed-out") {
@@ -3477,36 +3616,12 @@ function switchView(view) {
     document.getElementById("dx7LibraryHost").closest("details").open = true;
   }
   if (!["studio", "works", "lab", "arrangement", "sounds", "score"].includes(view)) return;
-  if (state.currentView === "studio" && view !== "studio" && state.isRecording) {
-    stopRecording();
-  }
-  if (state.currentView === "studio" && view !== "studio") stopMelodyPlayback();
-  if (state.currentView === "lab" && view !== "lab") {
-    stopLabRecording();
-    stopLabPlayback();
-  }
-  if (state.currentView === "works" && view !== "works") stopProjectPreview();
-  if (state.currentView === "score" && view !== "score") window.MeldSmartScore?.stop();
-  if (state.currentView === "arrangement" && view !== "arrangement") {
-    globalThis.MeldNightPocket?.pausePreview();
-    globalThis.MeldAfterglowDrive?.pausePreview();
-    performanceInput.prepareToken = (performanceInput.prepareToken || 0) + 1;
-    performanceInput.preparing = false;
-    stopPerformanceTake(); releasePerformanceKeys(); stopArrangementPlayback();
-  }
-  if (
-    (state.currentView === "studio" || state.currentView === "arrangement") &&
-    view !== "studio" &&
-    view !== "arrangement"
-  ) {
-    state.metronome = false;
+  const previous=state.currentView;
+  const hooks=workspaceViewHooks();
+  if(previous!==view)hooks[previous]?.exit?.();
+  if(["studio","arrangement"].includes(previous)&&!["studio","arrangement"].includes(view)){
+    state.metronome=false;
     stopMetronome();
-  }
-
-  if (state.currentView === "sounds" && view !== "sounds") {
-    globalThis.MeldSoundLibrary?.stop();
-    globalThis.MeldSourceInstruments?.stopPreview();
-    globalThis.MeldDx7Library?.stop();
   }
   state.currentView = view;
   document.body.classList.toggle("show-arrangement-studio", view === "arrangement");
@@ -3535,19 +3650,7 @@ function switchView(view) {
   els.saveProjectBtn.hidden = view !== "studio" && view !== "arrangement";
   els.exportBtn.hidden = view !== "studio";
 
-  if (view === "works") renderProjects();
-  if (view === "lab") {
-    renderLabKeyboard();
-    syncLabControls();
-    startLabVisualizer();
-  } else {
-    cancelAnimationFrame(labAnimationFrame);
-    labAnimationFrame = null;
-  }
-  if (view === "arrangement") {
-    ensureArrangementTracks();
-    renderArrangement();
-  }
+  hooks[view]?.enter?.();
   const shortcut = document.querySelector(".site-footer span:last-child");
   if (shortcut) {
     shortcut.textContent =
@@ -3559,8 +3662,40 @@ function switchView(view) {
             ? "A–K 演奏 · R 分轨录制 · SPACE 播放/停止"
             : "LOCAL LIBRARY";
   }
-  if (view === "studio") window.setTimeout(() => drawVisualizer(0), 40);
   window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function workspaceViewHooks(){
+  return {
+    studio:{
+      enter:()=>window.setTimeout(()=>{if(state.currentView==="studio")drawVisualizer(0);},40),
+      exit:()=>{if(state.isRecording)stopRecording();stopMelodyPlayback();}
+    },
+    works:{enter:renderProjects,exit:stopProjectPreview},
+    lab:{
+      enter:()=>{renderLabKeyboard();syncLabControls();startLabVisualizer();},
+      exit:()=>{
+        stopLabRecording();stopLabPlayback();
+        cancelAnimationFrame(labAnimationFrame);labAnimationFrame=null;
+      }
+    },
+    arrangement:{
+      enter:()=>{ensureArrangementTracks();renderArrangement();},
+      exit:()=>{
+        globalThis.MeldNightPocket?.pausePreview();
+        globalThis.MeldAfterglowDrive?.pausePreview();
+        performanceInput.prepareToken=(performanceInput.prepareToken||0)+1;
+        performanceInput.preparing=false;
+        stopPerformanceTake();releasePerformanceKeys();stopArrangementPlayback();
+      }
+    },
+    score:{exit:()=>window.MeldSmartScore?.stop()},
+    sounds:{exit:()=>{
+      globalThis.MeldSoundLibrary?.stop();
+      globalThis.MeldSourceInstruments?.stopPreview();
+      globalThis.MeldDx7Library?.stop();
+    }}
+  };
 }
 
 function formatLabValue(key, value) {
@@ -4279,7 +4414,7 @@ function persistArrangement() {
         project.arrangementSections = arrangement.sections || [];
         project.arrangementTemplate = arrangement.templateMeta || null;
         project.updatedAt = Date.now();
-        persistProjects();
+        void persistProjects([project]);
       }
     }
     return;
@@ -4333,21 +4468,22 @@ function calculateArrangementDuration() {
       ...(track.midiDrafts?.length ? timelineRegions(track).filter(region=>region.kind==='empty').map(region=>region.end) : [])
     ))
   );
-  arrangement.duration = arrangement.templateMeta
-    ? Math.max(arrangement.templateMeta.duration, Math.ceil(maxEnd / 4) * 4)
-    : Math.max(12, Math.ceil((maxEnd + 1.5) / 4) * 4);
+  const paddedEnd = arrangement.templateMeta ? maxEnd : maxEnd + 1.5;
+  arrangement.duration = Math.max(12, Math.ceil(paddedEnd / 4) * 4);
   return arrangement.duration;
 }
 
 function trackWaveSvg(track, duration) {
   const audioWave = materialAudioTrackSvg(track, duration);
   if (!track.notes.length) return audioWave;
-  const minMidi = Math.min(38, ...track.notes.map((note) => note.midi));
-  const maxMidi = Math.max(50, ...track.notes.map((note) => note.midi + 3));
+  const stride = Math.max(1, Math.ceil(track.notes.length / 400));
+  const previewNotes = track.notes.filter((_, index) => index % stride === 0 || index === track.notes.length - 1);
+  const minMidi = Math.min(38, ...previewNotes.map(note => note.midi));
+  const maxMidi = Math.max(50, ...previewNotes.map(note => note.midi + 3));
   const spread = Math.max(8, maxMidi - minMidi);
   const x = (time) => 8 + (time / duration) * 984;
   const y = (midi) => 47 - ((midi - minMidi) / spread) * 34;
-  const path = track.notes
+  const path = previewNotes
     .map((note) => {
       const x1 = x(note.start);
       const x2 = x(note.start + note.duration);
@@ -4591,6 +4727,10 @@ async function chooseTrackInstrument(id) {
 }
 
 function addArrangementTrack(instrumentId) {
+  if (arrangement.tracks.length >= 48) {
+    showToast("最多可添加 48 条音轨");
+    return;
+  }
   const definition = getInstrumentDefinition(instrumentId);
   const number = arrangement.tracks.length + 1;
   const track = createArrangementTrack(
@@ -4738,7 +4878,7 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
   };
   const tick = () => {
     if (!arrangement.isPlaying) return;
-    const position = offset + Math.max(0, context.currentTime - startAt) / speedScale;
+    const position = MeldArrangementAudio.arrangementPosition(context.currentTime, startAt, offset, speedScale);
     const playhead=loop&&position>=end?loop.start+(position-end)%(end-loop.start):Math.min(position,end);
     updateArrangementPlayhead(playhead);
     if (loop || position < end) arrangement.raf = requestAnimationFrame(tick);
@@ -4815,6 +4955,12 @@ function setupEventListeners() {
     for(const midi of labChordNotes())playLabNote(midi,.85);
   });
   setupPitchEditor();
+  for(const host of [els.scaleNotes,els.canvasScaleRail]){
+    host.addEventListener("click",event=>{
+      const button=event.target.closest("[data-harmony-degree]");
+      if(button)void previewStudioHarmony(Number(button.dataset.harmonyDegree),host===els.canvasScaleRail,button);
+    });
+  }
   setupRecognitionControls();
   setupTrackLayout();
   setupTrackChannelStrip();
@@ -4911,8 +5057,8 @@ function setupEventListeners() {
   els.saveProjectBtn.addEventListener("click", () => openProjectDialog("save", state.activeProjectId));
   els.worksSaveBtn.addEventListener("click", () => openProjectDialog("save", state.activeProjectId));
   els.worksNewBtn.addEventListener("click", () => {
-    if (state.notes.length && !state.activeProjectId) {
-      showToast("先保存当前旋律，再开始一首新作品");
+    if (!state.activeProjectId && hasProjectContent()) {
+      showToast("先保存当前作品，再开始一首新作品");
       openProjectDialog("save");
       return;
     }
@@ -4932,6 +5078,10 @@ function setupEventListeners() {
     if (event.target === els.projectDialog) closeProjectDialog();
   });
   els.projectSearch.addEventListener("input", renderProjects);
+  document.getElementById("projectClearFilter").addEventListener("click",()=>{
+    els.projectSearch.value="";
+    document.querySelector('[data-project-filter="all"]').click();
+  });
   document.querySelectorAll("[data-project-filter]").forEach((button) => {
     button.addEventListener("click", () => {
       projectFilter = button.dataset.projectFilter;
@@ -5037,11 +5187,6 @@ function setupEventListeners() {
     const drawer = document.getElementById("arrangementDemoDrawer");
     drawer.open = true;
     drawer.querySelector("summary").focus();
-  });
-  document.getElementById("arrangeOpenAssistant").addEventListener("click", () => {
-    const assistant = document.getElementById("assistantSidebarToggle");
-    if (assistant.getAttribute("aria-expanded") === "false") assistant.click();
-    assistant.focus();
   });
   els.arrangeAutoFillBtn.addEventListener("click", autoArrangeTracks);
   els.arrangeBackStudioBtn.addEventListener("click", () => switchView("studio"));
@@ -5162,7 +5307,8 @@ function setupEventListeners() {
       if (target.closest?.("button, summary, #arrangementSectionControls, #assistantSidebar")) return;
       if (event.code === "Space") {
         event.preventDefault();
-        playArrangement();
+        if (performanceInput.recording) stopPerformanceTake();
+        else if (!event.repeat) playArrangement();
       }
       return;
     }

@@ -236,7 +236,7 @@ async function requestArrangementAssistance(message,intent){
     assistantElement('assistantChanges').replaceChildren(...changes.map(change=>{const li=document.createElement('li');li.textContent=change;return li;}));
     appendAssistantMessage('assistant',changes.join('\n'),mode,'track');return;
    }
-   const response=await fetch('/api/assistant/song',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({message,history,generationScope:'song',research:true,preferRecorded:assistantElement('assistantPreferRecorded')?.checked===true,images:attachedImages.map(image=>image.dataUrl),currentArrangement:{bpm:context.bpm,bars:Math.max(1,Math.round(snapshot.duration*context.bpm/240)),tracks:context.tracks.map(track=>({name:track.name,instrument:track.instrument,instrumentName:track.instrumentName,volume:track.volume,muted:track.muted,solo:track.solo,noteCount:track.noteCount,audioClipCount:track.audioClipCount}))},catalog:context.catalog.map(x=>({id:x.id,name:x.name,baseInstrument:x.baseInstrument,isDrum:x.isDrum}))})});
+   const response=await fetch('/api/assistant/song',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({message,history,generationScope:'song',research:true,preferRecorded:assistantElement('assistantPreferRecorded')?.checked===true,images:attachedImages.map(image=>image.dataUrl),currentArrangement:{bpm:context.bpm,bars:Math.max(1,Math.round(snapshot.duration*context.bpm/240)),tracks:context.tracks.map(track=>({name:track.name,instrument:track.instrument,instrumentName:track.instrumentName,volume:track.volume,muted:track.muted,solo:track.solo,noteCount:track.noteCount,audioClipCount:track.audioClipCount,sampleNotes:track.sampleNotes}))},catalog:context.catalog.map(x=>({id:x.id,name:x.name,baseInstrument:x.baseInstrument,isDrum:x.isDrum}))})});
    if(account!==assistantChatStorageKey())return;
    const data=await response.json();if(!response.ok)throw new Error(data.error||'模型服务暂时无法响应');
    const song=data.song,actions=[];
@@ -339,7 +339,6 @@ function applyAssistantExperiment(){
  arrangementAssistant.pending=null;assistantElement('assistantPlan').hidden=true;
  appendAssistantMessage('assistant',pending.targetId?`已应用到「${arrangement.tracks.find(track=>track.id===pending.targetId).name}」。可单独试听或撤销本次修改。`:'实验已应用。可单独试听，也可撤销本次实验。',assistantElement('assistantMode').value);
  arrangementAssistant.previewRange={startBeat:pending.context.startBeat,bars:pending.context.bars};renderAssistantState();
- playArrangement(0,{fullMix:true});
 }
 function undoAssistantExperiment(){
  if(assistantChatOnly())return;
@@ -378,6 +377,7 @@ function setupArrangementAssistant(){
  const sidebar=document.getElementById('assistantSidebar');
  const toggle=document.getElementById('assistantSidebarToggle');
  const close=document.getElementById('assistantSidebarClose');
+ const openFromToolbar=document.getElementById('arrangeOpenAssistant');
  const dock=document.getElementById('arrangementAssistantDock');
  const pageHelp={
   studio:['创作台','怎样把哼唱转成音符？','录音前怎样选择调性？'],
@@ -397,6 +397,7 @@ function setupArrangementAssistant(){
  function setExpanded(open){
   sidebar.classList.toggle('collapsed',!open);
   toggle.setAttribute('aria-expanded',String(open));
+  openFromToolbar.setAttribute('aria-expanded',String(location==='arrangement'&&open));
   toggle.setAttribute('aria-label',`${open?'收起':'打开'} ${sidebar.getAttribute('aria-label')}`);
   expanded.set(location,open);
  }
@@ -430,6 +431,7 @@ function setupArrangementAssistant(){
   renderAssistantState();
  };
  toggle.addEventListener('click',()=>setExpanded(toggle.getAttribute('aria-expanded')!=='true'));
+ openFromToolbar.addEventListener('click',()=>{setExpanded(true);toggle.focus();});
  close.addEventListener('click',()=>{setExpanded(false);toggle.focus();});
  sidebar.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){
@@ -467,6 +469,7 @@ function setupArrangementAssistant(){
       return {midi:note.midi,beat,duration:Math.min(span,(note.start+note.duration)*units-start)-beat};
      });
     const skipPiano=/(?:不要|排除|避开|不用)\s*(?:任何)?(?:钢琴|piano)/i.test(message);
+    let denseTrack=null;
     const trackEdits=targets.map(target=>{
      const inferred=MeldArrangementAI.trackEditRequest(message,[target],target.id);
      const changeTone=inferred?inferred.tone:/音色|乐器|换.*钢琴|不要钢琴|instrument|timbre/i.test(message);
@@ -474,13 +477,22 @@ function setupArrangementAssistant(){
      const trackBars=Math.ceil(Math.max(0,...target.notes.map(note=>(note.start+note.duration)*units/4))-.00001);
      const bars=Math.max(1,trackBars||Math.min(32,arrangement.templateMeta?.bars||8)),isDrum=Boolean(drumKitFromTrack(target));
      const segments=[];
-     if(changeNotes)for(let startBar=0;startBar<bars;startBar+=32){
-      const count=Math.min(32,bars-startBar),start=startBar*4,span=count*4;
-      const notes=scoreNotes(target,start,span,128);
+     if(changeNotes)for(let startBar=0;startBar<bars;){
+      let count=Math.min(32,bars-startBar);
+      const start=startBar*4;
+      let notes=scoreNotes(target,start,count*4,129);
+      while(notes.length>128&&count>1){
+       count=Math.ceil(count/2);
+       notes=scoreNotes(target,start,count*4,129);
+      }
+      if(notes.length>128){denseTrack=target.name;break;}
+      const span=count*4;
+      const segmentStart=startBar;
+      startBar+=count;
       if(target.notes.length&&!notes.length)continue;
       const backing=arrangement.tracks.filter(track=>track.id!==target.id&&track.notes.length&&!drumKitFromTrack(track))
        .map(track=>({name:track.name,notes:scoreNotes(track,start,span,48)})).filter(track=>track.notes.length).slice(0,8);
-      segments.push({startBar,bars:count,notes,backing});
+      segments.push({startBar:segmentStart,bars:count,notes,backing});
      }
      const instruments=changeTone?catalog.filter(item=>item.isDrum===isDrum&&
       (!skipPiano||!/piano|钢琴/i.test([item.id,item.baseInstrument,item.name].join(' '))))
@@ -489,6 +501,7 @@ function setupArrangementAssistant(){
       details:{bars,changeNotes,changeTone,key:target.noteEditKey||arrangement.templateMeta?.key||state.key,instruments}};
     });
     if(trackEdits.every(edit=>!edit.details.changeTone&&!edit.details.changeNotes)){showToast('请说明要调整音色还是音符');return;}
+    if(denseTrack){showToast(`「${denseTrack}」单小节超过 128 个音符，请简化这一小节后重试。原音符已保留。`);return;}
     requestArrangementAssistance(message,{trackEdits});return;
    }
   }

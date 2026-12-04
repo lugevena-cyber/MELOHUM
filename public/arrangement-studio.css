@@ -281,7 +281,7 @@
 #arrangementView :is(.arrangement-ruler-head,.arrangement-ruler) { position:sticky; top:0; z-index:4; }
 #arrangementView .arrangement-ruler-head { background:var(--studio-surface); }
 #arrangementView .arrangement-ruler-head small { color: var(--studio-dim); font: .6875rem system-ui, sans-serif; }
-#arrangementView .arrangement-track-side { background: var(--studio-surface); border-color: var(--studio-line); }
+#arrangementView .arrangement-track-side { position:sticky; left:0; z-index:5; background: var(--studio-surface); border-color: var(--studio-line); }
 #arrangementView .arrangement-timeline {
   overflow:clip;
   background: linear-gradient(90deg, var(--studio-grid) 1px, transparent 1px) 0 0 / var(--studio-timeline-step, 12.5%) 100%, var(--studio-inset);
@@ -631,7 +631,7 @@
   #arrangementView .arrangement-toolbar-center { flex: 1 1 100%; }
   #arrangementView .arrangement-toolbar-center > * { flex: 1 0 auto; }
   #arrangementView .arrangement-tempo { flex: 0 0 auto; }
-  #arrangementView .arrangement-editor { grid-template-columns: minmax(135px, 43%) minmax(0,1fr); }
+  #arrangementView .arrangement-editor { grid-template-columns: minmax(135px, 43%) minmax(440px,1fr); }
   #arrangementView .arrangement-ruler > span:nth-child(even) small,
   #arrangementView .arrangement-ruler-head small,
   #arrangementView .arrange-clip-heading small { display: none; }

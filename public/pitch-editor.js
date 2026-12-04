@@ -13,20 +13,21 @@ function syncPitchEditorSource() {
   editorElement('noteHandles').replaceChildren();
 }
 function pitchEditingAvailable() { return state.view==='pitch' && !state.isRecording && !state.isAnalyzing; }
-function editorSnapshot() { return {notes:state.notes.map(note=>({...note})),duration:state.duration,selected:melodyEditor.selected,edited:state.notesEdited,rhythmHits:(state.rhythmHits||[]).map(h=>({...h}))}; }
-function editorChanged(before) { return JSON.stringify(before.notes)!==JSON.stringify(state.notes); }
+function editorSnapshot() { return {key:state.key,notes:state.notes.map(note=>({...note})),duration:state.duration,selected:melodyEditor.selected,edited:state.notesEdited,rhythmHits:(state.rhythmHits||[]).map(h=>({...h}))}; }
+function editorChanged(before) { return before.key!==state.key || JSON.stringify(before.notes)!==JSON.stringify(state.notes); }
 function restoreEditorSnapshot(snapshot) {
   state.notes.splice(0,state.notes.length,...snapshot.notes.map(note=>({...note})));
   state.rhythmHits=(snapshot.rhythmHits||[]).map(h=>({...h}));
+  state.key=snapshot.key;
   state.duration=snapshot.duration; state.notesEdited=snapshot.edited;
   melodyEditor.selected=snapshot.selected; melodyEditor.rebuild=true;
 }
-function commitEditorChange(before) {
+function commitEditorChange(before,status) {
   if (!editorChanged(before)) return;
   melodyEditor.history.push(before); if (melodyEditor.history.length>100) melodyEditor.history.shift();
   melodyEditor.redo=[]; state.notesEdited=true; state.demoMode=false;
-  state.duration=Math.max(before.duration||8,8,...state.notes.map(note=>note.start+note.duration+.35));
-  updatePitchEditUI();
+  if(before.key===state.key)state.duration=Math.max(before.duration||8,8,...state.notes.map(note=>note.start+note.duration+.35));
+  updatePitchEditUI(status);
 }
 function isEditorScaleMidi(midi) { return !melodyEditor.scaleSnap || MeldPianoRollCore.inScale(midi,state.key); }
 function clampEditorPitch(midi,chromatic=false,direction=0) {
@@ -103,12 +104,15 @@ function syncPitchEditorControls() {
   editorElement('pitchDrawBtn').textContent=melodyEditor.mode==='add'?'✓ 点击画布写音符':'画笔添加';
   editorElement('noteHandles').classList.toggle('drawing',melodyEditor.mode==='add');
 }
-function updatePitchEditUI() {
-  if(state.key && state.notes.length) updateAnalysisUI(state.key,state.notes,state.duration);
+function updatePitchEditUI(status='音符已修改 · 待保存') {
+  if(state.key) updateAnalysisUI(state.key,state.notes,state.duration);
+  else resetAnalysis();
+  const label=state.key?getKeyLabel(state.key,usesFlatSpelling(state.key)):'未指定调性';
+  els.playSubLabel.textContent=state.notes.length?`${label} · 点击播放`:'点击画布或添加音符';
   if(!state.notes.length) { els.noteCount.textContent='0'; els.rangeStat.textContent='—'; }
   els.canvasEmpty.classList.add('hidden'); melodyEditor.blank=true;
   els.stageStateText.textContent='旋律已编辑'; els.stageDetail.textContent=`${state.notes.length} 个音符 · ${formatTime(state.duration)}`;
-  els.analysisStatus.textContent='音符已修改 · 待保存'; els.analysisStatus.classList.add('ready');
+  els.analysisStatus.textContent=status; els.analysisStatus.classList.add('ready');
   els.playBtn.disabled=!state.notes.length; renderRecognitionControls(); syncStudioActionState(); drawVisualizer(0);
 }
 function selectEditorNote(index) { melodyEditor.selected=index; drawVisualizer(0); }
@@ -195,7 +199,19 @@ function setupPitchEditor() {
   const layer=editorElement('noteHandles');
   editorElement('editScaleSnap').checked=melodyEditor.scaleSnap;
   editorElement('editorKeyTonic').innerHTML=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'].map((name,i)=>`<option value="${i}">${name}</option>`).join('');
-  for(const id of ['editorKeyTonic','editorKeyMode'])editorElement(id).addEventListener('change',()=>{ensureEditorKey();Object.assign(state.key,MeldPianoRollCore.key({tonic:editorElement('editorKeyTonic').value,mode:editorElement('editorKeyMode').value}));updatePitchEditUI();});
+  for(const id of ['editorKeyTonic','editorKeyMode'])editorElement(id).addEventListener('change',()=>{
+    if(!pitchEditingAvailable()||melodyEditor.drag)return;
+    syncPitchEditorSource();
+    const base=MeldPianoRollCore.key({tonic:editorElement('editorKeyTonic').value,mode:editorElement('editorKeyMode').value});
+    if(state.key?.tonic===base.tonic&&state.key.mode===base.mode)return;
+    stopMelodyPlayback();
+    const before=editorSnapshot();
+    ensureEditorKey();
+    const major=base.mode==='major';
+    state.key={...base,manual:true,confidence:0,score:0,
+      related:{tonic:(base.tonic+(major?9:3))%12,mode:major?'minor':'major'}};
+    commitEditorChange(before,'调性已手动设置 · 待保存');
+  });
   editorElement('editScaleSnap').addEventListener('change',event=>{
     melodyEditor.scaleSnap=event.target.checked;
     showToast(melodyEditor.scaleSnap?'拖动后落在当前调式内；时间默认连续调整':'已明确切换为十二平均律半音编辑');drawVisualizer(0);

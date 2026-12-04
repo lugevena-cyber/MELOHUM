@@ -1,4 +1,4 @@
-import {build} from 'esbuild';
+import {build,transform} from 'esbuild';
 import {createHash} from 'node:crypto';
 import {cpSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 rmSync('dist',{recursive:true,force:true});
@@ -8,14 +8,38 @@ cpSync('public','dist/client',{recursive:true});
 // together so an individual failed request cannot leave the workspace half initialized.
 const workspacePage = readFileSync('public/index.html', 'utf8');
 const workspaceScripts = /<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g;
-const workspaceCode = [...workspacePage.matchAll(workspaceScripts)]
+async function browserModule(name, source) {
+ const {outputFiles} = await build({
+  entryPoints:[source],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',minify:true
+ });
+ const bytes = outputFiles[0].contents;
+ const hash = createHash('sha256').update(bytes).digest('hex').slice(0,12);
+ const asset = `${name}.${hash}.mjs`;
+ writeFileSync(`dist/client/${asset}`,bytes);
+ return asset;
+}
+const [scoreAsset, toolbarAsset, materialsAsset] = await Promise.all([
+ browserModule('smart-score-data','client/smart-score-data.js'),
+ browserModule('workspace-toolbar','client/workspace-toolbar.tsx'),
+ browserModule('material-storage','client/material-storage.ts')
+]);
+const audioRuntime = await build({
+ entryPoints:['client/arrangement-audio.ts'],bundle:true,write:false,
+ format:'iife',globalName:'MeldArrangementAudio',platform:'browser',target:'es2022'
+});
+const workspaceCode = [audioRuntime.outputFiles[0].text,...[...workspacePage.matchAll(workspaceScripts)]
   .map(([, path]) => readFileSync(`public/${path}`, 'utf8'))
-  .join('\n;\n');
-const workspaceHash = createHash('sha256').update(workspaceCode).digest('hex').slice(0, 12);
+ ]
+  .join('\n;\n')
+  .replaceAll('./smart-score-data.mjs',`./${scoreAsset}`)
+  .replaceAll('./material-storage.mjs',`./${materialsAsset}`)
+  .replaceAll('./workspace-toolbar.mjs',`./${toolbarAsset}`);
+const {code:workspaceOutput}=await transform(workspaceCode,{target:'es2022',minifyWhitespace:true});
+const workspaceHash = createHash('sha256').update(workspaceOutput).digest('hex').slice(0, 12);
 const workspaceAsset = `workspace.${workspaceHash}.js`;
-writeFileSync(`dist/client/${workspaceAsset}`, workspaceCode);
+writeFileSync(`dist/client/${workspaceAsset}`, workspaceOutput);
 let workspaceScriptAdded = false;
-writeFileSync('dist/client/index.html', workspacePage.replace(workspaceScripts, () => {
+writeFileSync('dist/client/index.html', workspacePage.replace('src="workspace-toolbar.mjs"', `src="${toolbarAsset}"`).replace(workspaceScripts, () => {
   if (workspaceScriptAdded) return '';
   workspaceScriptAdded = true;
   return `<script src="${workspaceAsset}"></script>`;
@@ -39,7 +63,7 @@ for(const name of ['pdf.min.mjs','pdf.worker.min.mjs']){
 for(const name of ['LICENSE','cmaps','standard_fonts','wasm','iccs']){
  cpSync('node_modules/pdfjs-dist/'+name,'dist/client/score-pdf/'+name,{recursive:true});
 }
-await build({entryPoints:['client/smart-score-data.js'],outfile:'dist/client/smart-score-data.mjs',bundle:true,format:'esm',platform:'browser',target:'es2022'});
+
 mkdirSync('dist/client/score-notation',{recursive:true});
 cpSync('node_modules/opensheetmusicdisplay/build/opensheetmusicdisplay.min.js','dist/client/score-notation/opensheetmusicdisplay.min.js');
 cpSync('node_modules/opensheetmusicdisplay/LICENSE','dist/client/score-notation/LICENSE');

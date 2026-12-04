@@ -1,7 +1,11 @@
 let labRecording = null;
+const labRecordingOwner = () => cloudSession?.user?.id ?? null;
 
 function stopLabRecording() {
-  if (labRecording?.recorder.state === "recording") labRecording.recorder.stop();
+  if (labRecording?.recorder.state === "recording") {
+    document.getElementById("labRecordButton").disabled=true;
+    labRecording.recorder.stop();
+  }
 }
 
 function labKeyboardDestination(take) {
@@ -19,6 +23,7 @@ function setupLabRecording() {
   const button = document.getElementById("labRecordButton");
   const save = document.getElementById("labSaveRecording");
   const download = document.getElementById("labDownloadRecording");
+  const discard = document.getElementById("labDiscardRecording");
   const midiDownload = document.getElementById("labDownloadMidi");
   const nameField = document.getElementById("labRecordingNameField");
   const nameInput = document.getElementById("labRecordingName");
@@ -27,6 +32,23 @@ function setupLabRecording() {
   let finished = null;
   let previewURL = null;
   let saving = false;
+
+  function releasePreview(){
+    player.pause();
+    player.removeAttribute("src");
+    download.removeAttribute("href");
+    if(previewURL)URL.revokeObjectURL(previewURL);
+    previewURL=null;
+    finished=null;
+    for(const element of [player,download,midiDownload,save,nameField,discard])element.hidden=true;
+  }
+
+  discard.addEventListener("click",()=>{
+    if(saving||!finished)return;
+    if(!finished.materialId&&!window.confirm("清除这段尚未入库的录音预览？"))return;
+    releasePreview();
+    status.textContent="已清除录音预览";
+  });
 
   const recordingName = take => nameInput.value.trim() || take.defaultName;
   const fileName = take => recordingName(take).replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "") || "Melohum-即兴录音";
@@ -56,6 +78,9 @@ function setupLabRecording() {
       stopLabRecording();
       return;
     }
+    if(saving)return;
+    if(finished&&!finished.materialId&&!window.confirm("开始新录音会清除当前未入库的录音预览。若要保留，请先下载或保存。继续录音？"))return;
+    const owner=labRecordingOwner();
     button.disabled = true;
     let destination;
     let input;
@@ -64,7 +89,7 @@ function setupLabRecording() {
       player.pause();
       const context = ensureLabEngine();
       if (context.state !== "running" && !(await resumePlaybackAudio(context))) return;
-      if (state.currentView !== "lab") return;
+      if (state.currentView !== "lab" || owner !== labRecordingOwner()) return;
       input = context.createGain();
       destination = context.createMediaStreamDestination();
       const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"]
@@ -75,7 +100,6 @@ function setupLabRecording() {
       const take = {recorder, input, start, notes: [], bpm: arrangement.bpm};
       const instrument = getInstrumentDefinition(labState.instrument);
       const params = {...labState.params};
-      const owner = accountStorageKey("lab-recording");
       let timer;
       let failure = null;
 
@@ -85,9 +109,10 @@ function setupLabRecording() {
       recorder.addEventListener("error", event => { failure = event.error || new Error("录音中断"); });
       recorder.addEventListener("stop", () => {
         clearTimeout(timer);
-        input.disconnect(destination);
+        input.disconnect();
         destination.stream.getTracks().forEach(track => track.stop());
         labRecording = null;
+        button.disabled=false;
         button.textContent = "开始录音";
         button.setAttribute("aria-pressed", "false");
 
@@ -96,7 +121,6 @@ function setupLabRecording() {
           status.textContent = failure?.message || "没有录到音频，可以重新录制";
           return;
         }
-        if (previewURL) URL.revokeObjectURL(previewURL);
         previewURL = URL.createObjectURL(blob);
         const duration = Math.max(.01, context.currentTime - start);
         const nextByPitch = new Map();
@@ -114,14 +138,17 @@ function setupLabRecording() {
         player.hidden = false;
         download.href = previewURL;
         download.hidden = false;
+        discard.hidden = false;
         midiDownload.hidden = !notes.length;
         updateDownloads();
+        if(owner!==labRecordingOwner()){status.textContent="账户已切换。请下载或清除这段录音，也可以切回原账户保存。";return;}
         status.textContent = notes.length ? `录音完成，已记录 ${notes.length} 个 MIDI 音符` : "录音完成，本次没有弹奏键盘音符";
       });
 
       input.connect(labOutput);
       input.connect(destination);
       recorder.start(1000);
+      releasePreview();
       labRecording = take;
       timer = setTimeout(stopLabRecording, 10 * 60 * 1000);
       button.textContent = "停止录音";
@@ -141,7 +168,7 @@ function setupLabRecording() {
   save.addEventListener("click", async () => {
     const take = finished;
     if (!take || saving) return;
-    if (accountStorageKey("lab-recording") !== take.owner) {
+    if (labRecordingOwner() !== take.owner) {
       status.textContent = "账户已变更，请下载此录音，或切回开始录音时的账户";
       return;
     }
@@ -150,9 +177,9 @@ function setupLabRecording() {
     try {
       if (take.materialId) {
         const material = await materialRead("materials", take.materialId);
-        if (accountStorageKey("lab-recording") !== take.owner) throw new Error("账户已切换，请重新保存");
+        if (labRecordingOwner() !== take.owner) throw new Error("账户已切换，请重新保存");
         if (!material || material.deletedAt) throw new Error("这段素材已移出素材库");
-        await putMaterialRecord(MeldMaterialCore.validate({...material, name}));
+        await putMaterialRecord(MeldMaterialCore.validate({...material, name}),null,{expectedOwner:take.owner});
         take.savedName = name;
         await refreshMaterialLibrary();
         if (take === finished) status.textContent = "录音名称已更新";
@@ -170,8 +197,8 @@ function setupLabRecording() {
         instrumentName: instrument.name.slice(0,60), instrumentPatch: params, notes: take.notes, audio,
         createdAt: Date.now(),
       });
-      if (accountStorageKey("lab-recording") !== take.owner) throw new Error("账户已切换，请重新保存");
-      await putMaterialRecord(material, {...audio, blob});
+      if (labRecordingOwner() !== take.owner) throw new Error("账户已切换，请重新保存");
+      await putMaterialRecord(material,{...audio,blob},{expectedOwner:take.owner});
       take.materialId = material.id;
       take.savedName = name;
       await refreshMaterialLibrary();

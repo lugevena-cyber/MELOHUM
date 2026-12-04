@@ -32,9 +32,9 @@ test('Smart Score is a peer page and browser Back preserves the open arrangement
  assert.equal(f.views.scoreView.hidden,false);
  assert.equal(f.context.arrangement.tracks,f.tracks);
 });
-test('the main page opens the arrangement without importing or replacing tracks; legacy stem URLs are safe',()=>{
- for(const search of ['', '?stems=hong-kong&library=1']){
-  const f=fixture(search);assert.equal(f.state.currentView,'arrangement');assert.equal(f.views.arrangementView.hidden,false);assert.equal(f.views.soundsView.hidden,true);assert.equal(f.context.arrangement.tracks,f.tracks);assert.equal(f.tracks[0].notes[0].start,.123);assert.equal(f.location.search,'?page=arrangement');assert.equal(f.history.entries.length,1);
+test('bare URLs open Studio and legacy stem URLs keep their arrangement without replacing tracks',()=>{
+ for(const [search,page] of [['','studio'],['?stems=hong-kong&library=1','arrangement']]){
+  const f=fixture(search);assert.equal(f.state.currentView,page);assert.equal(f.views[page+'View'].hidden,false);assert.equal(f.views.soundsView.hidden,true);assert.equal(f.context.arrangement.tracks,f.tracks);assert.equal(f.tracks[0].notes[0].start,.123);assert.equal(f.location.search,'?page='+page);assert.equal(f.history.entries.length,1);
  }
 });
 test('legacy resources open their current hosts and browser back preserves tracks',()=>{
@@ -69,8 +69,62 @@ test('ordinary resource links navigate in place while modified clicks keep nativ
  prevented=false;link.dataset.page='hongkong';f.domListeners.click({...event,ctrlKey:true});assert.equal(prevented,false);assert.equal(f.state.currentView,'sounds');
 });
 test('leaving the arrangement stops the current take and keys before entering a resource page',()=>{
- const f=fixture();f.context.switchView('sounds');for(const call of ['stopPerformanceTake','releasePerformanceKeys','stopArrangementPlayback'])assert.ok(f.calls.includes(call));assert.equal(f.context.arrangement.tracks,f.tracks);
+ const f=fixture('?page=arrangement');f.context.switchView('sounds');for(const call of ['stopPerformanceTake','releasePerformanceKeys','stopArrangementPlayback'])assert.ok(f.calls.includes(call));assert.equal(f.context.arrangement.tracks,f.tracks);
 });
 test('unavailable history APIs do not break offline page switching',()=>{
  const f=fixture();f.history.pushState=()=>{throw Error('file mode');};assert.doesNotThrow(()=>f.context.switchView('dx7'));assert.equal(f.views.soundsView.hidden,false);
+});
+
+test('new work offers Save before clearing any unnamed melody, rhythm or arrangement',()=>{
+ const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
+ const helper=app.slice(app.indexOf('function hasProjectContent()'),app.indexOf('function openProjectDialog('));
+ const handler=app.slice(app.indexOf('  els.worksNewBtn.addEventListener'),app.indexOf('  els.emptyBackBtn.addEventListener'));
+ for(const [notes,rhythmHits,tracks,expected] of [
+  [[{}],[],[],'save'],
+  [[],[{}],[],'save'],
+  [[],[],[{notes:[{}]}],'save'],
+  [[],[],[{audioClips:[{}]}],'save'],
+  [[],[],[{notes:[]}],'clear']
+ ]){
+  let onNew;
+  const actions=[];
+  const context=vm.createContext({
+   state:{notes,rhythmHits,activeProjectId:null},arrangement:{tracks},
+   MeldMaterialCore:{hasContent:track=>Boolean(track.notes?.length||track.audioClips?.length)},
+   els:{worksNewBtn:{addEventListener:(_,fn)=>{onNew=fn;}}},
+   showToast(){},openProjectDialog:mode=>actions.push(mode),clearSessionData:()=>actions.push('clear'),switchView(){}
+  });
+  vm.runInContext(helper+handler,context);
+  onNew();
+  assert.deepEqual(actions,[expected]);
+ }
+});
+
+test('a failed cloud delete leaves the project visible and allows retry',async()=>{
+ const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
+ const handler=app.slice(app.indexOf('async function confirmDeleteProject()'),app.indexOf('function updateCloudState('));
+ const project={id:'one',title:'未删除'};
+ let rejectDelete,closeCount=0;
+ const context=vm.createContext({
+  pendingDeleteProjectId:'one',projects:[project],cloudSession:{user:{id:'owner'}},cloudEnabled:true,
+  els:{deleteConfirmBtn:{disabled:false},deleteDialog:{close:()=>closeCount++}},
+  state:{activeProjectId:'one'},deleteDialogMode:'project',
+  window:{MeldCloud:{deleteProject:()=>new Promise((_,reject)=>{rejectDelete=reject;})}},
+  cacheBackendCollection(){},updateCloudState(){},showToast(){},renderProjects(){}
+ });
+ vm.runInContext(handler,context);
+ const pending=vm.runInContext('confirmDeleteProject()',context);
+ assert.equal(context.projects[0],project);
+ assert.equal(context.els.deleteConfirmBtn.disabled,true);
+ rejectDelete(new Error('offline'));
+ await pending;
+ assert.equal(context.projects[0],project);
+ assert.equal(context.state.activeProjectId,'one');
+ assert.equal(context.els.deleteConfirmBtn.disabled,false);
+ assert.equal(closeCount,0);
+ context.window.MeldCloud.deleteProject=async()=>{};
+ await vm.runInContext('confirmDeleteProject()',context);
+ assert.equal(context.projects.length,0);
+ assert.equal(context.state.activeProjectId,null);
+ assert.equal(closeCount,1);
 });

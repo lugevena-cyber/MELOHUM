@@ -1,5 +1,5 @@
 /* Input interpretation is independent from the instrument chosen for playback. */
-const recognitionUI={source:null,undo:null,lastInstrument:'guitar'};
+const recognitionUI={source:null,undo:[],lastInstrument:'guitar'};
 function currentRecognitionProfile(){return window.MeldPitchAnalysis.profile(state.recognitionProfile).id;}
 function recognitionSnapshot(){return JSON.parse(JSON.stringify({notes:state.notes,samples:state.samples,key:state.key,duration:state.duration,notesEdited:state.notesEdited,analysisProfile:state.analysisProfile,analysisOnsetFirst:state.analysisOnsetFirst,rhythmHits:state.rhythmHits,sourceType:state.sourceType,sourceName:state.sourceName}));}
 function restoreRecognitionSnapshot(snapshot){Object.assign(state,JSON.parse(JSON.stringify(snapshot)));melodyEditor.rebuild=true;melodyEditor.blank=Boolean(state.rhythmHits?.length);if(state.key)updateAnalysisUI(state.key,state.notes,state.duration);else resetAnalysis();els.playBtn.disabled=!state.notes.length;els.stageStateText.textContent='已恢复上次解析';els.stageDetail.textContent=`${state.notes.length} 个音符 · ${state.rhythmHits?.length||0} 个节奏标记`;syncStudioActionState();drawVisualizer(0);}
@@ -17,7 +17,7 @@ function setRecognitionProfile(id){
 }
 function renderRecognitionControls(){
   const mode=document.getElementById('recognitionMode');if(!mode)return;
-  if(recognitionUI.source!==state.audioBlob){recognitionUI.source=state.audioBlob;recognitionUI.undo=null;}
+  if(recognitionUI.source!==state.audioBlob){recognitionUI.source=state.audioBlob;recognitionUI.undo=[];}
   const cfg=window.MeldPitchAnalysis.profile(state.recognitionProfile),busy=state.isRecording||state.isAnalyzing;
   if(cfg.family==='instrument')recognitionUI.lastInstrument=cfg.id;
   mode.value=cfg.family;mode.disabled=busy;
@@ -31,7 +31,7 @@ function renderRecognitionControls(){
   const current=state.analysisProfile?window.MeldPitchAnalysis.profile(state.analysisProfile).label:'尚未解析';
   document.getElementById('recognitionResultMode').textContent=`当前结果：${current}${state.analysisProfile?(state.analysisOnsetFirst?' · 每次发音一个音符':' · 按音高变化细分'):''}${state.analysisProfile&&(state.analysisProfile!==cfg.id||Boolean(state.analysisOnsetFirst)!==onsetFirst)?' · 重新解析后应用新设置':''}`;
   document.getElementById('recognitionReanalyze').disabled=busy||(!state.audioBlob&&!state.audioBuffer);
-  document.getElementById('recognitionUndo').hidden=!recognitionUI.undo;
+  document.getElementById('recognitionUndo').hidden=!recognitionUI.undo.length;
   document.getElementById('recognitionUndo').disabled=busy;
   document.getElementById('rhythmPitch').disabled=busy;
   renderRhythmReview();
@@ -58,15 +58,15 @@ function drawRecognitionRhythm(ctx,g){
 }
 async function reanalyzeRecognition(){
   if(state.isRecording||state.isAnalyzing||(!state.audioBlob&&!state.audioBuffer))return;
-  const before=recognitionSnapshot(),oldUndo=recognitionUI.undo,blob=state.audioBlob;
+  const before=recognitionSnapshot(),blob=state.audioBlob;
   stopMelodyPlayback();stopSourcePlayback();state.isAnalyzing=true;renderRecognitionControls();els.recordBtn.disabled=true;els.uploadBtn.disabled=true;
   try{
     const buffer=state.audioBuffer||(blob?await getAudioContext().decodeAudioData(await blob.arrayBuffer()):null);
     if(!buffer)throw new Error('没有可重新解析的原声');state.audioBuffer=buffer;
-    const success=await analyzeAudioBuffer(buffer,state.sourceType||'record');
-    if(success){recognitionUI.undo=before;showToast('已按所选模式重新解析；可以撤销本次解析');}
-    else{restoreRecognitionSnapshot(before);recognitionUI.undo=oldUndo;}
-  }catch(error){restoreRecognitionSnapshot(before);recognitionUI.undo=oldUndo;showToast('重新解析未完成：'+error.message);}
+    const success=await analyzeAudioBuffer(buffer,state.sourceType||'record',before.key?.manual?before.key:null);
+    if(success){recognitionUI.undo.push(before);if(recognitionUI.undo.length>5)recognitionUI.undo.shift();showToast('已按所选模式重新解析；可用「撤销解析」恢复之前的结果');}
+    else restoreRecognitionSnapshot(before);
+  }catch(error){restoreRecognitionSnapshot(before);showToast('重新解析未完成：'+error.message);}
   finally{state.isAnalyzing=false;els.recordBtn.disabled=false;els.uploadBtn.disabled=false;renderRecognitionControls();syncStudioActionState();drawVisualizer(0);}
 }
 function setupRecognitionControls(){
@@ -79,7 +79,7 @@ function setupRecognitionControls(){
   document.getElementById('recognitionMode').addEventListener('change',event=>setRecognitionProfile(event.target.value==='vocal'?'vocal':recognitionUI.lastInstrument));
   select.addEventListener('change',event=>setRecognitionProfile(event.target.value));
   document.getElementById('recognitionReanalyze').addEventListener('click',reanalyzeRecognition);
-  document.getElementById('recognitionUndo').addEventListener('click',()=>{if(!recognitionUI.undo||state.isRecording||state.isAnalyzing)return;stopMelodyPlayback();const snapshot=recognitionUI.undo;recognitionUI.undo=null;restoreRecognitionSnapshot(snapshot);renderRecognitionControls();});
+  document.getElementById('recognitionUndo').addEventListener('click',()=>{if(!recognitionUI.undo.length||state.isRecording||state.isAnalyzing)return;stopMelodyPlayback();const snapshot=recognitionUI.undo.pop();restoreRecognitionSnapshot(snapshot);renderRecognitionControls();});
   document.getElementById('rhythmHitList').addEventListener('click',event=>{const button=event.target.closest('[data-rhythm-index]');if(button)assignRhythmPitch(Number(button.dataset.rhythmIndex));});
   renderRecognitionControls();
 }

@@ -66,11 +66,11 @@
         <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener noreferrer" class="sound-license">CC0 1.0</a>
       </div>
       <div class="sound-actions">
-        <button type="button" data-name="${sample.name}" aria-label="试听 ${sample.name}">试听</button>
+        <button type="button" class="sound-preview-action" data-name="${sample.name}" aria-label="试听 ${sample.name}">试听</button>
         <button type="button" data-sample-use="studio">创作台</button>
         <button type="button" data-sample-use="lab">实验室</button>
         <button type="button" data-sample-use="arrangement">加音轨</button>
-        <a href="${path}" download aria-label="下载 ${sample.name}">下载</a>
+        <a href="${path}" download aria-label="下载 ${sample.name}"><span aria-hidden="true">↓ </span>下载</a>
       </div>`;
     const button = row.querySelector("button");
     button.addEventListener("click", () => preview(button, path));
@@ -79,7 +79,7 @@
     }
     list.append(row);
     return { row, category: sample.category, terms: [
-      sample.name, sample.detail, sample.use, sample.source, sample.keywords, categories[sample.category], "cc0 1.0"
+      sample.name, sample.en, sample.detail, sample.use, sample.source, sample.keywords, categories[sample.category], "cc0 1.0"
     ].join(" ").toLowerCase() };
   });
 
@@ -96,6 +96,11 @@
     const scope = category === "all" ? "" : categories[category] + " · ";
     count.textContent = scope + "显示 " + total + " / " + rows.length + " 条采样";
     empty.hidden = total !== 0;
+    if(!total){
+      const query=search.value.trim();
+      const range=category==='all'?'全部分类':categories[category];
+      empty.textContent=query?`「${range}」中没有匹配 “${query}” 的采样。试试清除筛选。`:`「${range}」中暂无采样。`;
+    }
     reset.hidden = category === "all" && search.value === "";
   }
 

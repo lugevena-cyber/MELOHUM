@@ -38,6 +38,39 @@
   let scoreWarnings = '';
   let preparing = false;
   let position = 0;
+  let previewTempo;
+  let notationZoom = 1;
+  const digitalUndo = [];
+  const digitalRedo = [];
+  const readDigitalSnapshot = () => ({
+    raw:scoreDocument && new XMLSerializer().serializeToString(scoreDocument),
+    name:digitalName, bpm:el('scoreTempo').value, previewTempo
+  });
+
+  function updateDigitalHistory() {
+    el('scoreNotationUndo').hidden = el('scoreNotationRedo').hidden = writing;
+    el('scoreNotationUndo').disabled = !digitalUndo.length;
+    el('scoreNotationRedo').disabled = !digitalRedo.length;
+    el('scoreNotationTools').hidden = !(scoreDocument || digitalUndo.length || digitalRedo.length);
+  }
+
+  function rememberDigitalEdit(previous) {
+    digitalUndo.push(previous);
+    if (digitalUndo.length > 20) digitalUndo.shift();
+    digitalRedo.length = 0;
+    updateDigitalHistory();
+  }
+
+  for (const [id, from, to] of [
+    ['scoreNotationUndo',digitalUndo,digitalRedo], ['scoreNotationRedo',digitalRedo,digitalUndo]
+  ]) el(id).addEventListener('click',async () => {
+    if (!from.length || writing) return;
+    const previous = from.pop();
+    to.push(readDigitalSnapshot());
+    await showDigital(previous.raw,previous.name,previous.bpm,null,false,{
+      previewTempo:previous.previewTempo,preserveHistory:true
+    });
+  });
 
   const editPart = el('scoreEditPart');
   const editMeasure = el('scoreEditMeasure');
@@ -108,6 +141,7 @@
     const base = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
     const midi = (Number(octave) + 1) * 12 + base[step.toUpperCase()] + alter;
     if (midi < 0 || midi > 127) { editStatus.textContent = '音高超出 MIDI 范围。'; return; }
+    const previous = readDigitalSnapshot();
     const keep = [editPart.value, editMeasure.value, editNote.value];
     for (const pitch of note.pitches) {
       const parent = pitch.parentElement;
@@ -122,7 +156,9 @@
       }
       pitchElement(parent, 'accidental')?.remove();
     }
-    if (await showDigital(new XMLSerializer().serializeToString(scoreDocument), digitalName, el('scoreTempo').value)) {
+    if (await showDigital(new XMLSerializer().serializeToString(scoreDocument), digitalName, el('scoreTempo').value,
+      null,false,{previewTempo,preserveHistory:true})) {
+      rememberDigitalEdit(previous);
       editPart.value = keep[0];
       updateMeasureChoices();
       editMeasure.value = keep[1];
@@ -220,16 +256,27 @@
     const root=document.createElement('div');
     root.className='score-numbered';
     root.dataset.barBeats=data.beatsPerBar;
+    if (data.title) {
+      const title=document.createElement('h3');
+      title.className='score-numbered-title';
+      title.textContent=data.title;
+      root.append(title);
+    }
     const info=document.createElement('p');
     info.className='score-numbered-info';
     info.textContent='1 = '+data.tonic.replace('b','♭').replace('#','♯')+'　'+data.meter+(expression?'　'+expression:'');
     root.append(info);
-    data.bars.forEach((staves,index)=>{
+    data.bars.forEach((bar,index)=>{
+      const staves=data.recognized ? bar.voices : bar;
       const measure=document.createElement('section');
       measure.className='score-numbered-measure';
       measure.dataset.measure=String(index);
+      if (data.recognized) {
+        measure.dataset.start=bar.start;
+        measure.dataset.end=bar.end;
+      }
       const heading=document.createElement('small');
-      heading.textContent='第 '+(index+1)+' 小节';
+      heading.textContent='第 '+(bar.number || index+1)+' 小节'+(bar.meter ? ' · '+bar.meter : '');
       measure.append(heading);
       for(const {name,voices} of staves){
         for(const [voiceIndex,voice] of voices.entries()){
@@ -241,8 +288,8 @@
           for(const note of voice){
             const token=document.createElement('span');
             token.className='score-numbered-token';
-            token.dataset.ticks=note.length;
-            token.dataset.onset=note.start/8;
+            token.dataset.ticks=data.recognized ? note.length*8 : note.length;
+            token.dataset.onset=data.recognized ? note.start : note.start/8;
             const digits=document.createElement('span');
             digits.className='score-numbered-digits';
             for(const label of note.labels){
@@ -253,9 +300,19 @@
               digits.append(digit);
             }
             token.append(digits);
-            if (note.length>8 && note.pitches.some(midi=>midi!==null)) token.append(' '+ '–'.repeat(note.length/8-1));
-            if (note.length>8 && note.pitches.every(midi=>midi===null)) token.append(' '+ '0'.repeat(note.length/8-1).split('').join(' '));
-            if (note.to && note.pitches.some(midi=>midi!==null)) token.append('⌒');
+            const rest = note.labels.every(label=>label.text==='0');
+            const extension = data.recognized ? note.extension : Math.max(0,Math.floor(note.length/8)-1);
+            if (extension) token.append((rest ? ' 0' : ' –').repeat(extension));
+            if (data.recognized) {
+              token.dataset.lines=note.lines;
+              if (note.dots) token.append('.'.repeat(note.dots));
+              if (note.tuplet || note.detail) {
+                const timing=document.createElement('sup');
+                timing.textContent=note.tuplet ? String(note.tuplet) : Number(note.length.toFixed(2))+' 拍';
+                token.append(timing);
+              }
+            }
+            if (note.to && !rest) token.append('⌒');
             row.append(token);
           }
           measure.append(row);
@@ -340,16 +397,34 @@
       metronome.output.disconnect();
       metronome = null;
     }
-    if (!metronomeEnabled) return;
+    if (!metronomeEnabled || !writing && !playback) return;
     try {
       const context = getAudioContext();
       if (context.state !== 'running') await context.resume();
       if (revision !== metronomeRevision) return;
       const output = context.createGain();
       output.connect(context.destination);
+      const transport = playback;
+      const clicks = transport && scoreModule.scoreMetronomeClicks(score);
+      if (clicks) {
+        let index = clicks.findIndex(click=>click.time >= transport.offset - .001);
+        if (index < 0) index = clicks.length;
+        const schedule = () => {
+          const now = context.currentTime;
+          while (index < clicks.length) {
+            const click = clicks[index];
+            const at = transport.start + (click.time - transport.offset) / transport.rate;
+            if (at > now + .11) return;
+            if (at >= now - .01) playMetronomeClick(context,output,Math.max(now + .002,at),click.accent);
+            index++;
+          }
+        };
+        metronome = {output,timer:setInterval(schedule,25)};
+        schedule();
+        return;
+      }
       const [numerator,denominator,bpm] = settings;
       const beatSeconds = 60 / bpm * 4 / denominator;
-      const transport = playback;
       const interval = beatSeconds / (transport?.rate || 1);
       let beat = transport ? Math.ceil((transport.offset - .001) / beatSeconds) : 0;
       let next = transport ? transport.start + (beat * beatSeconds - transport.offset) / transport.rate : context.currentTime + .035;
@@ -379,9 +454,11 @@
   function setScoreMetronome(active) {
     metronomeEnabled = active;
     metronomeButton.setAttribute('aria-pressed',String(active));
+    el('scoreNotationMetronome').setAttribute('aria-pressed',String(active));
     refreshScoreMetronome();
   }
   metronomeButton.addEventListener('click',()=>setScoreMetronome(!metronomeEnabled));
+  el('scoreNotationMetronome').addEventListener('click',()=>setScoreMetronome(!metronomeEnabled));
 
   function canPlayKeys(event) {
     return writing && !el('scoreView').hidden && !document.querySelector('dialog[open]') &&
@@ -582,10 +659,10 @@
       setWriting(false);
       const saved = previousDigital;
       previousDigital = null;
-      showDigital(saved?.raw || source?.raw,saved?.name || source?.file.name,saved?.bpm);
+      showDigital(saved?.raw || source?.raw,saved?.name || source?.file.name,saved?.bpm,null,false,{previewTempo:saved?.previewTempo});
       return;
     }
-    previousDigital = scoreDocument ? {raw:new XMLSerializer().serializeToString(scoreDocument),name:digitalName,bpm:el('scoreTempo').value} : null;
+    previousDigital = scoreDocument ? readDigitalSnapshot() : null;
     if (recognitionRequest) resetRecognition();
     audioRecognition?.abort();
     originalAudio.pause();
@@ -643,6 +720,9 @@
     const output = el('scorePlaybackStatus');
     output.textContent = message;
     output.hidden = !message;
+    const notationStatus = el('scoreNotationStatus');
+    notationStatus.textContent = message;
+    notationStatus.hidden = !message;
   }
 
   function setScorePlaybackAvailable(available) {
@@ -654,6 +734,10 @@
     playButton.disabled = !playable || Boolean(take);
     playButton.textContent = playback || preparing ? '暂停' : '播放';
     el('scoreStop').disabled = !(playback || preparing || position);
+    el('scoreNotationPlay').disabled = playButton.disabled;
+    el('scoreNotationPlay').textContent = playButton.textContent;
+    el('scoreNotationStop').disabled = el('scoreStop').disabled;
+    el('scoreNotationMetronome').disabled = !playable;
     el('scoreMidi').disabled = !playable || Boolean(take);
     el('scoreImport').disabled = !playable || Boolean(take);
     el('scorePrint').disabled = !scoreDocument || Boolean(take);
@@ -713,8 +797,15 @@
     score = scoreModule.parseScore(scoreDocument, input >= 10 && input <= 400 ? input : undefined);
     const manualTempo = score.needsTempo || input > 0 || el('scoreTempoField').dataset.required === 'true';
     if (score.needsTempo) el('scoreTempoField').dataset.required = 'true';
-    el('scoreTempoField').hidden = !(manualTempo || score.needsTempo);
+    const usingPreviewTempo = score.needsTempo && previewTempo;
+    if (usingPreviewTempo) score = scoreModule.parseScore(scoreDocument,previewTempo);
+    el('scoreTempoField').hidden = !manualTempo;
+    el('scorePreviewTempoField').hidden = !manualTempo;
+    el('scorePreviewTempo').value = el('scoreTempo').value;
+    el('scorePreviewTempo').placeholder = usingPreviewTempo ? String(previewTempo) : '';
+    el('scoreTempo').placeholder = usingPreviewTempo ? String(previewTempo) : 'BPM';
     const messages = [...score.warnings];
+    if (usingPreviewTempo && score.events.length) messages.unshift('原谱未标速度，暂按 ' + previewTempo + ' BPM 试听。');
     if (score.needsTempo) messages.unshift('原谱缺少起始速度。输入 BPM 后可播放、导出或加入编曲。');
     else if (!score.events.length) messages.unshift('这份乐谱没有可演奏的音符。');
     scoreWarnings = messages.join(' ');
@@ -745,13 +836,23 @@
     return header;
   }
 
-  async function showDigital(raw, name, bpm = '', metadata = null, keepTransport = false) {
+  async function showDigital(raw, name, bpm = '', metadata = null, keepTransport = false, options = {}) {
     const ticket = ++notationId;
     if (!keepTransport) stopTransport();
     renderer?.clear();
     digitalName = name || '';
     renderer = null;
-    if (!keepTransport) score = scoreDocument = null;
+    if (!keepTransport) {
+      score = scoreDocument = null;
+      previewTempo = options.previewTempo;
+      if (!options.preserveHistory) {
+        digitalUndo.length = 0;
+        digitalRedo.length = 0;
+        notationZoom = 1;
+      }
+      updateControls();
+    }
+    el('scoreNotationTools').hidden = true;
     notation.replaceChildren();
     notation.hidden = true;
     el('scorePrint').disabled = true;
@@ -765,22 +866,33 @@
       el('scoreTempo').value = bpm;
       delete el('scoreTempoField').dataset.required;
       el('scoreTempoField').hidden = true;
+      el('scorePreviewTempoField').hidden = true;
       playbackStatus('');
     }
-    if (!raw) return;
+    if (!raw) {
+      updateDigitalHistory();
+      return;
+    }
     let next;
     let host;
     try {
-      const [Renderer, parser] = await Promise.all([metadata?.numbered ? null : loadRenderer(), import('./smart-score-data.mjs')]);
+      const parser = await import('./smart-score-data.mjs');
       if (ticket !== notationId) return;
       const doc = parser.toPartwise(new DOMParser().parseFromString(raw, 'application/xml'));
-      host = metadata?.numbered ? numberedNotation(metadata.numbered,metadata.expression) : document.createElement('div');
-      if (!metadata?.numbered) host.className='score-vex-host';
-      if (metadata) notation.append(writtenHeader(metadata));
-      notation.append(host);
+      const numbered = metadata?.numbered || parser.readNumberedScore(doc);
+      const Renderer = numbered ? null : await loadRenderer();
+      if (ticket !== notationId) return;
+      host = numbered ? numberedNotation(numbered,metadata?.expression) : document.createElement('div');
+      if (!numbered) host.className='score-vex-host';
+      const paper = document.createElement('div');
+      paper.className = 'score-notation-paper';
+      if (metadata) paper.append(writtenHeader(metadata));
+      paper.append(host);
+      notation.append(paper);
       notation.hidden = false;
+      applyNotationZoom();
       applyScoreTypography();
-      notation.setAttribute('aria-label', metadata?.numbered ? '数字简谱' : '数字五线谱');
+      notation.setAttribute('aria-label', numbered ? '数字简谱' : '数字五线谱');
       if (Renderer) {
         next = new Renderer(host, {autoResize:false, backend:'svg', followCursor:false,
           drawTitle:!metadata, drawComposer:!metadata, drawLyricist:!metadata,
@@ -806,6 +918,7 @@
         if (position || playback) moveCursor(position,true);
       } else readPlaybackScore();
       updateEditor();
+      updateDigitalHistory();
       return true;
     } catch (error) {
       next?.clear();
@@ -823,7 +936,9 @@
       if (!numbered) return;
       for (const token of numbered.querySelectorAll('.playing')) token.classList.remove('playing');
       const bars=[...numbered.querySelectorAll('[data-measure]')];
-      const bar=bars.findLast(node=>score.timeAt(Number(node.dataset.measure)*Number(numbered.dataset.barBeats))<=seconds);
+      const bar=bars.findLast(node=>node.dataset.start === undefined
+        ? score.timeAt(Number(node.dataset.measure)*Number(numbered.dataset.barBeats))<=seconds
+        : score.timeAt(Number(node.dataset.start))<=seconds && seconds<score.timeAt(Number(node.dataset.end)));
       if (!bar) return;
       for (const token of bar.querySelectorAll('[data-onset]')) {
         const start=Number(token.dataset.onset);
@@ -848,8 +963,9 @@
       cursor.show();
       cursor.update();
       const indicator = cursor.cursorElement;
-      if (indicator && indicator.offsetTop > notation.scrollTop + notation.clientHeight - 80) {
-        notation.scrollTop = Math.max(0, indicator.offsetTop - 30);
+      const offset = indicator && indicator.getBoundingClientRect().top - notation.getBoundingClientRect().top;
+      if (offset > notation.clientHeight - 80) {
+        notation.scrollTop += offset - 30;
       }
     }
   }
@@ -919,6 +1035,12 @@
   originalAudio.addEventListener('play',()=>stopTransport(false));
   el('scoreStop').addEventListener('click', () => stopTransport());
   el('scoreTempo').addEventListener('change', readPlaybackScore);
+  el('scoreNotationPlay').addEventListener('click', () => playButton.click());
+  el('scoreNotationStop').addEventListener('click', () => el('scoreStop').click());
+  el('scorePreviewTempo').addEventListener('change', event => {
+    el('scoreTempo').value = event.target.value;
+    readPlaybackScore();
+  });
   for (const id of ['scoreRate','scoreTranspose','scoreInstrument']) el(id).addEventListener('change', () => {
     if (writing && id==='scoreInstrument') {
       releaseWriterKeys();
@@ -930,7 +1052,7 @@
     if (wasPlaying) startTransport();
   });
   el('scoreMidi').addEventListener('click', () => {
-    downloadDigital(scoreModule.scoreMidi(score, rate(), transpose()), '.mid', 'audio/midi');
+    downloadDigital(scoreModule.scoreMidi(score, 1, transpose()), '.mid', 'audio/midi');
   });
   el('scoreImport').addEventListener('click', () => {
     if (layoutLocked()) { playbackStatus('请先结束编曲台正在进行的录制。'); return; }
@@ -1010,12 +1132,12 @@
     recognitionStatus('');
   }
 
-  async function recognitionImage(item, selectedPage) {
+  async function recognitionImage(item, selectedPage, preferLineDetail) {
     const draft = document.createElement('canvas');
     if (item.type === 'pdf') {
       const page = await item.pdf.getPage(selectedPage);
       const natural = page.getViewport({scale:1});
-      const scale = 2300 / Math.max(natural.width, natural.height);
+      const scale = Math.min(300 / 72, 4200 / Math.max(natural.width, natural.height));
       const sized = page.getViewport({scale});
       draft.width = Math.max(1,Math.ceil(sized.width));
       draft.height = Math.max(1,Math.ceil(sized.height));
@@ -1024,7 +1146,8 @@
       const photo = new Image();
       photo.src = item.url;
       await photo.decode();
-      const scale = Math.min(1,2300 / Math.max(photo.naturalWidth,photo.naturalHeight));
+      const longestSide = Math.max(photo.naturalWidth,photo.naturalHeight);
+      const scale = Math.min(preferLineDetail ? 1.5 : 1,4200 / longestSide);
       draft.width = Math.max(1,Math.round(photo.naturalWidth * scale));
       draft.height = Math.max(1,Math.round(photo.naturalHeight * scale));
       const context = draft.getContext('2d');
@@ -1032,11 +1155,23 @@
       context.fillRect(0,0,draft.width,draft.height);
       context.drawImage(photo,0,0,draft.width,draft.height);
     }
-    for (const quality of [.91,.8,.67,.51]) {
-      const encoded = draft.toDataURL('image/jpeg',quality);
-      if (encoded.length <= 2100000) return encoded;
+    let image = draft;
+    for (let attempt=0;attempt<3;attempt++) {
+      if (preferLineDetail) {
+        const lossless = image.toDataURL('image/png');
+        if (lossless.length<=2100000) return lossless;
+      }
+      for (const quality of [.91,.8,.67]) {
+        const encoded=image.toDataURL('image/jpeg',quality);
+        if(encoded.length<=2100000)return encoded;
+      }
+      const smaller=document.createElement('canvas');
+      smaller.width=Math.max(1,Math.round(image.width*.8));
+      smaller.height=Math.max(1,Math.round(image.height*.8));
+      smaller.getContext('2d').drawImage(image,0,0,smaller.width,smaller.height);
+      image=smaller;
     }
-    throw Error('这一页的图像过大，请裁切成较小的乐谱区域。');
+    throw Error('这一页的图像过大，请裁切到密集谱段后再识别。');
   }
 
   recognitionButton.addEventListener('click', async () => {
@@ -1049,7 +1184,7 @@
     recognitionStatus('正在识别第 '+selectedPage+' 页…');
     const format = el('scoreRecognitionType').value;
     try {
-      const encoded = await recognitionImage(item,selectedPage);
+      const encoded = await recognitionImage(item,selectedPage,format!=='staff');
       if (controller.signal.aborted) return;
       const response = await fetch('/api/score/recognize',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({format,image:encoded}),
@@ -1059,8 +1194,10 @@
       if (!response.ok) throw Error(result.error || '识谱暂时失败，请重试。');
       if (controller.signal.aborted) return;
       const name = item.file.name.replace(/\.[^.]+$/,'') + '-p' + selectedPage + '-draft.musicxml';
-      if (!await showDigital(result.musicxml,name)) throw Error('识别已完成，但草稿无法排版。请换一张图后重试。');
+      const previous = readDigitalSnapshot();
+      if (!await showDigital(result.musicxml,name,'',null,false,{previewTempo:100,preserveHistory:true})) throw Error('识别已完成，但草稿无法排版。请换一张图后重试。');
       if (controller.signal.aborted) return;
+      rememberDigitalEdit(previous);
       recognitionStatus('已生成第 '+selectedPage+' 页的'+(result.kind === 'numbered' ? '简谱' : '五线谱')+'识别草稿，请校对。');
       recognitionNotes.replaceChildren(...result.warnings.map(warning => {
         const item = document.createElement('li');
@@ -1399,12 +1536,64 @@
     zoom = change ? Math.min(3,Math.max(.5,zoom+change)) : 1;
     draw();
   });
+  function applyNotationZoom() {
+    notation.style.setProperty('--score-view-width',notation.clientWidth + 'px');
+    notation.style.setProperty('--score-view-zoom',String(notationZoom));
+    el('scoreNotationFit').textContent = notationZoom === 1 ? '适应窗口' : Math.round(notationZoom*100) + '%';
+    el('scoreNotationZoomIn').disabled = notationZoom >= 3;
+    el('scoreNotationZoomOut').disabled = notationZoom <= .5;
+  }
+
+  for (const [id, delta] of [['scoreNotationZoomOut',-.25],['scoreNotationFit',0],['scoreNotationZoomIn',.25]]) {
+    el(id).addEventListener('click',() => {
+      if (notation.hidden) return;
+      const previous = notationZoom;
+      notationZoom = delta ? Math.min(3,Math.max(.5,previous+delta)) : 1;
+      const left = notation.scrollLeft * notationZoom / previous;
+      const top = notation.scrollTop * notationZoom / previous;
+      applyNotationZoom();
+      notation.scrollTo(delta ? left : 0,delta ? top : 0);
+    });
+  }
+
+  for (const [panel, button] of [[viewport,el('scoreOriginalPan')],[notation,el('scoreNotationPan')]]) {
+    let drag;
+    button.addEventListener('click',() => {
+      const active = panel.toggleAttribute('data-score-pan');
+      button.setAttribute('aria-pressed',String(active));
+    });
+    panel.addEventListener('pointerdown',event => {
+      if (!panel.hasAttribute('data-score-pan') || event.button !== 0 || drag) return;
+      const rect = panel.getBoundingClientRect();
+      if (event.clientX >= rect.left + panel.clientWidth || event.clientY >= rect.top + panel.clientHeight ||
+          event.target.closest('button,input,a,select')) return;
+      drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:panel.scrollLeft,top:panel.scrollTop};
+      panel.setPointerCapture(event.pointerId);
+      panel.setAttribute('data-score-dragging','');
+      event.preventDefault();
+    });
+    panel.addEventListener('pointermove',event => {
+      if (drag?.id !== event.pointerId) return;
+      panel.scrollTo(drag.left + drag.x - event.clientX,drag.top + drag.y - event.clientY);
+    });
+    panel.addEventListener('lostpointercapture',event => {
+      if (drag?.id !== event.pointerId) return;
+      drag = null;
+      panel.removeAttribute('data-score-dragging');
+    });
+  }
   let notationWidth = 0;
+  let notationResizeTimer;
   new ResizeObserver(() => {
-    if (!renderer || !notation.clientWidth || notationWidth === notation.clientWidth) return;
-    notationWidth = notation.clientWidth;
-    renderer.render();
-    if (playback) moveCursor(position, true);
+    clearTimeout(notationResizeTimer);
+    if (!notation.clientWidth || notationWidth === notation.clientWidth) return;
+    notationResizeTimer=setTimeout(()=>{
+      if(!notation.clientWidth)return;
+      applyNotationZoom();
+      notationWidth=notation.clientWidth;
+      renderer?.render();
+      if(playback)moveCursor(position,true);
+    },100);
   }).observe(notation);
   new ResizeObserver(() => {
     const width = viewport.clientWidth;

@@ -4,22 +4,61 @@ const materialElement=id=>document.getElementById(id);
 let savedStudioBlob=null;
 function openMaterialDB(){
  if(materialLibrary.opening)return materialLibrary.opening;
- materialLibrary.opening=new Promise((resolve,reject)=>{
-  if(!window.indexedDB){reject(new Error('当前浏览器不支持本机素材存储'));return;}
-  const request=window.indexedDB.open(materialLibrary.databaseName||'meld.materials.v1',1);
-  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('materials'))db.createObjectStore('materials',{keyPath:'id'});if(!db.objectStoreNames.contains('audio'))db.createObjectStore('audio',{keyPath:'id'});};
-  request.onerror=()=>reject(request.error||new Error('素材库无法打开'));
-  request.onblocked=()=>{materialLibrary.error='请关闭占用旧素材库的页面后重试';renderMaterialLibrary();};
-  request.onsuccess=()=>{materialLibrary.db=request.result;materialLibrary.db.onversionchange=()=>{materialLibrary.db.close();materialLibrary.db=null;materialLibrary.opening=null;};resolve(materialLibrary.db);};
- });return materialLibrary.opening;
+ const databaseName=materialLibrary.databaseName;
+ const opening=import('./material-storage.mjs').then(({openMaterialDatabase,guestMaterialDatabase})=>
+  openMaterialDatabase(databaseName||guestMaterialDatabase,()=>{
+   if(materialLibrary.opening!==opening)return;
+   materialLibrary.error='请关闭占用旧素材库的页面后重试';
+   renderMaterialLibrary();
+  })
+ ).then(db=>{
+  if(materialLibrary.opening!==opening){
+   db.close();
+   throw new Error('账户已切换，请重新打开素材库');
+  }
+  materialLibrary.db=db;
+  db.onversionchange=()=>{
+   db.close();
+   if(materialLibrary.db!==db)return;
+   materialLibrary.db=null;
+   materialLibrary.opening=null;
+  };
+  return db;
+ }).catch(error=>{
+  if(materialLibrary.opening===opening)materialLibrary.opening=null;
+  throw error;
+ });
+ materialLibrary.opening=opening;
+ return opening;
 }
 async function materialStoreAudio(asset,db=null){db=db||await openMaterialDB();return new Promise((resolve,reject)=>{const tx=db.transaction('audio','readwrite');tx.objectStore('audio').put(asset);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);});}
 async function materialRead(store,id){if(store==='audio'&&globalThis.MeldNightPocket?.hasAsset(id))return globalThis.MeldNightPocket.readAsset(id);const db=await openMaterialDB();const found=await new Promise((resolve,reject)=>{const request=db.transaction(store,'readonly').objectStore(store).get(id);request.onsuccess=()=>resolve(request.result||null);request.onerror=()=>reject(request.error);});if(found||store!=='audio'||!isLocalBackend()||!cloudSession)return found;const owner=cloudSession.user.id,blob=await window.MeldCloud.fetchAudioAsset(id);if(!blob||cloudSession?.user.id!==owner)return null;const asset={id,blob,mime:blob.type,size:blob.size};await materialStoreAudio(asset,db);return asset;}
 async function materialRows(){const db=await openMaterialDB();return new Promise((resolve,reject)=>{const request=db.transaction('materials','readonly').objectStore('materials').getAll();request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});}
-async function putMaterialRecord(meta,asset=null,options={}){const db=await openMaterialDB();return new Promise((resolve,reject)=>{const tx=db.transaction(asset?['materials','audio']:['materials'],'readwrite');tx.objectStore('materials').put(meta);if(asset)tx.objectStore('audio').put(asset);tx.oncomplete=()=>{if(options.sync!==false)queueBackendMaterial(meta,asset);resolve();};tx.onabort=()=>reject(tx.error||new Error('素材未能保存'));tx.onerror=()=>{};});}
+async function putMaterialRecord(meta,asset=null,options={}){
+ const checkOwner=Object.hasOwn(options,'expectedOwner');
+ const sameOwner=()=>!checkOwner||(cloudSession?.user?.id??null)===options.expectedOwner;
+ const db=await openMaterialDB();
+ if(!sameOwner())throw new Error('账户已切换，请切回原账户后重新保存');
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(asset?['materials','audio']:['materials'],'readwrite');
+  tx.objectStore('materials').put(meta);
+  if(asset)tx.objectStore('audio').put(asset);
+  tx.oncomplete=()=>{if(options.sync!==false&&sameOwner())queueBackendMaterial(meta,asset);resolve();};
+  tx.onabort=()=>reject(tx.error||new Error('素材未能保存'));
+  tx.onerror=()=>{};
+ });
+}
 async function refreshMaterialLibrary(){
- try{const rows=await materialRows();materialLibrary.items=rows.map(row=>{try{return MeldMaterialCore.validate(row);}catch{return null;}}).filter(Boolean).sort((a,b)=>b.createdAt-a.createdAt);materialLibrary.error='';}
- catch(error){materialLibrary.error=error.message||'无法读取本机素材库';}
+ const databaseName=materialLibrary.databaseName;
+ try{
+  const rows=await materialRows();
+  if(materialLibrary.databaseName!==databaseName)return;
+  materialLibrary.items=rows.map(row=>{try{return MeldMaterialCore.validate(row);}catch{return null;}}).filter(Boolean).sort((a,b)=>b.createdAt-a.createdAt);
+  materialLibrary.error='';
+ }catch(error){
+  if(materialLibrary.databaseName!==databaseName)return;
+  materialLibrary.error=error.message||'无法读取本机素材库';
+ }
  renderMaterialLibrary();syncMaterialCaptureState();
 }
 function currentMaterial(){return materialLibrary.items.find(item=>item.id===materialLibrary.selected)||null;}

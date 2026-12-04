@@ -10,3 +10,53 @@ test('browser adapter restores platform session and saves revisions in order',as
  assert.equal((await cloud.fetchProjects())[0].title,'second');
  await cloud.deleteProject('one');assert.equal((await cloud.fetchProjects()).length,0);
 });
+
+test('a 409 blocks queued retries and deletes even after a read updates revisions',async()=>{
+ const calls=[];
+ const context=vm.createContext({
+  window:{MELD_BACKEND_CONFIG:{enabled:true}},Blob,AbortSignal,
+  fetch:async(path,options={})=>{
+   calls.push([path,options.method]);
+   if(path==='/api/auth/session')return Response.json({session:{user:{id:'alice'}}});
+   if(!options.method)return Response.json({items:[{id:'one',revision:2,payload:{id:'one',title:'other device'}}]});
+   assert.equal(options.method,'PUT');
+   assert.equal(JSON.parse(options.body).items[0].expectedRevision,null);
+   return Response.json({items:[{id:'one',revision:2}]},{status:409});
+  }
+ });
+ vm.runInContext(readFileSync(new URL('../public/local-backend.js',import.meta.url),'utf8'),context);
+ const cloud=context.window.MeldLocalCloud;
+ await cloud.restoreSession();
+ const old=[{id:'one',title:'local draft'}];
+ const writes=await Promise.allSettled([cloud.upsertProjects(old),cloud.upsertProjects(old)]);
+ assert.ok(writes.every(result=>result.status==='rejected'&&result.reason.status===409));
+ assert.match(writes[0].reason.message,/备份当前编辑数据/);
+ assert.equal((await cloud.fetchProjects())[0].title,'other device');
+ await assert.rejects(cloud.upsertProjects(old),{status:409});
+ await assert.rejects(cloud.deleteProject('one'),{status:409});
+ assert.equal(calls.filter(([,method])=>method==='PUT').length,1);
+ assert.equal(calls.filter(([,method])=>method==='DELETE').length,0);
+});
+
+test('Supabase project writes use the read version and keep a stale edit from overwriting cloud data',()=>{
+ const stamp='2026-11-29T12:00:00.000Z';
+ const cloudContext=vm.createContext({
+  window:{MELD_CLOUD_CONFIG:{supabaseUrl:'https://example.test',supabaseAnonKey:'test-placeholder-key-for-adapter'}},
+  sessionStorage:{getItem:()=>JSON.stringify({access_token:'test-token',user:{id:'owner'}})},
+  fetch:async(url,options)=>{
+   const request=new URL(url);
+   if(!options.method)return Response.json([{id:'one',updated_at:stamp,payload:{id:'one',title:'old'}}]);
+   assert.equal(request.searchParams.get('id'),'eq.one');
+   assert.equal(request.searchParams.get('updated_at'),'eq.'+stamp);
+   assert.ok(['PATCH','DELETE'].includes(options.method));
+   return Response.json([]);
+  }
+ });
+ vm.runInContext(readFileSync(new URL('../public/cloud.js',import.meta.url),'utf8'),cloudContext);
+ const cloud=cloudContext.window.MeldCloud;
+ return (async()=>{
+  await cloud.fetchProjects();
+  await assert.rejects(cloud.upsertProjects([{id:'one',title:'stale'}]),/其他设备修改/);
+  await assert.rejects(cloud.deleteProject('one'),/被修改或移除/);
+ })();
+});

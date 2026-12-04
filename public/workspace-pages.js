@@ -3,7 +3,7 @@
  if(typeof document==='undefined')return;
  const pages={studio:'创作台',works:'我的作品',lab:'音色实验室',arrangement:'编曲台',score:'智能乐谱',sounds:'开放采样库'};
  let restoring=false,started=false;
- function route(search){const q=new URLSearchParams(search);const page=q.get('page');return page==='dx7'?'sounds':Object.hasOwn(pages,page)?page:'arrangement';}
+ function route(search){const q=new URLSearchParams(search);const page=q.get('page');return page==='dx7'?'sounds':Object.hasOwn(pages,page)?page:page==='hongkong'||q.has('stems')||q.get('study')==='hong-kong'?'arrangement':'studio';}
  function sync(view){
   if(!Object.hasOwn(pages,view))return;
   document.title=pages[view]+' — Melohum';
