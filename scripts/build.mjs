@@ -1,4 +1,6 @@
 import {build,transform} from 'esbuild';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {cpSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 rmSync('dist',{recursive:true,force:true});
@@ -6,7 +8,18 @@ mkdirSync('dist/server',{recursive:true});mkdirSync('dist/.openai',{recursive:tr
 cpSync('public','dist/client',{recursive:true});
 // The workspace uses ordered classic scripts that share globals. Serve them
 // together so an individual failed request cannot leave the workspace half initialized.
-const workspacePage = readFileSync('public/index.html', 'utf8');
+const markupPath = resolve('dist/workspace-page-markup.mjs');
+await build({
+ entryPoints:['client/workspace-page-markup.tsx'],outfile:markupPath,
+ bundle:true,packages:'external',format:'esm',platform:'node',target:'node20'
+});
+let workspacePage;
+try {
+ const {renderWorkspacePage} = await import(pathToFileURL(markupPath).href);
+ workspacePage = renderWorkspacePage(readFileSync('public/index.html', 'utf8'));
+} finally {
+ rmSync(markupPath);
+}
 const workspaceScripts = /<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g;
 async function browserModule(name, source) {
  const {outputFiles} = await build({
@@ -23,11 +36,20 @@ const [scoreAsset, toolbarAsset, materialsAsset] = await Promise.all([
  browserModule('workspace-toolbar','client/workspace-toolbar.tsx'),
  browserModule('material-storage','client/material-storage.ts')
 ]);
-const audioRuntime = await build({
- entryPoints:['client/arrangement-audio.ts'],bundle:true,write:false,
- format:'iife',globalName:'MeldArrangementAudio',platform:'browser',target:'es2022'
-});
-const workspaceCode = [audioRuntime.outputFiles[0].text,...[...workspacePage.matchAll(workspaceScripts)]
+const workspaceRuntimes = [
+ ['MeldArrangementAudio', 'client/arrangement-audio.ts'],
+ ['MeldArrangementTransport', 'client/arrangement-transport.ts'],
+ ['MeldWorkspaceNavigation', 'client/workspace-navigation.ts'],
+ ['MeldTimelineRegions', 'client/timeline-regions.ts']
+];
+const runtimes = await Promise.all(workspaceRuntimes.map(async ([globalName, source]) => {
+ const {outputFiles} = await build({
+  entryPoints:[source],bundle:true,write:false,
+  format:'iife',globalName,platform:'browser',target:'es2022'
+ });
+ return outputFiles[0].text;
+}));
+const workspaceCode = [...runtimes,...[...workspacePage.matchAll(workspaceScripts)]
   .map(([, path]) => readFileSync(`public/${path}`, 'utf8'))
  ]
   .join('\n;\n')

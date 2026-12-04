@@ -1,24 +1,35 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {buildSync}=require('esbuild');
 const root=path.resolve(__dirname,'../public');
+const navigationRuntime=buildSync({
+ entryPoints:[path.resolve(__dirname,'../client/workspace-navigation.ts')],
+ bundle:true,write:false,format:'iife',globalName:'MeldWorkspaceNavigation',platform:'browser',target:'es2022',
+}).outputFiles[0].text;
 function fixture(search=''){
  const element=()=>({hidden:false,dataset:{},attributes:{},classList:{values:new Set(),toggle(k,on){if(on)this.values.add(k);else this.values.delete(k);}},setAttribute(k,v){this.attributes[k]=v;},removeAttribute(k){delete this.attributes[k];}});
  const views=Object.fromEntries(['studio','works','lab','arrangement','sounds','score'].map(k=>[k+'View',element()]));
  const body=element(),dx7Details={open:false},demoDrawer={open:false};
  const resources={dx7LibraryHost:{closest:()=>dx7Details},arrangementDemoDrawer:demoDrawer};
  const els={...views,saveProjectBtn:element(),exportBtn:element()};
- const nav=['studio','works','lab','arrangement','sounds','score'].map(view=>Object.assign(element(),{dataset:{view}}));
  const links=['arrangement','sounds','studio'].map(page=>Object.assign(element(),{dataset:{page}}));
  const location={href:'https://meld.test/'+search,get search(){return new URL(this.href).search;}};
  const calls=[],history={entries:[],replaceState(_,__,url){location.href=String(url);this.entries.push(['replace',String(url)]);},pushState(_,__,url){location.href=String(url);this.entries.push(['push',String(url)]);}};
  const listeners={},domListeners={};
  const tracks=[{id:'keep-me',notes:[{midi:60,start:.123,duration:.42}]}];
  const state={currentView:'studio',isRecording:false,metronome:false},arrangement={tracks};
- const context=vm.createContext({URL,URLSearchParams,console,document:{title:'',body,getElementById:id=>views[id]||resources[id],querySelectorAll:selector=>selector==='.nav-item'?nav:links,querySelector:()=>element(),addEventListener:(k,v)=>domListeners[k]=v},location,history,els,state,arrangement,performanceInput:{},window:{setTimeout(){},scrollTo(){}},addEventListener:(k,v)=>listeners[k]=v,MeldSourceInstruments:{stopPreview:()=>calls.push('stop-hk')},MeldDx7Library:{stop:()=>calls.push('stop-dx7')},cancelAnimationFrame(){},labAnimationFrame:null});
+ const document={title:'',body,getElementById:id=>views[id]||resources[id],querySelectorAll:()=>links,
+  querySelector:selector=>selector==='#arrangementDemoDrawer'?demoDrawer:element(),addEventListener:(k,v)=>domListeners[k]=v};
+ class Element { static [Symbol.hasInstance](target){return Boolean(target?.closest);} }
+ const window={document,history,location,addEventListener:(k,v)=>listeners[k]=v,setTimeout(){},scrollTo(){}};
+ const context=vm.createContext({URL,URLSearchParams,Element,console,document,location,history,els,state,arrangement,
+  performanceInput:{},window,MeldSourceInstruments:{stopPreview:()=>calls.push('stop-hk')},
+  MeldDx7Library:{stop:()=>calls.push('stop-dx7')},cancelAnimationFrame(){},labAnimationFrame:null});
  for(const name of ['placeArrangementAssistant','stopLabRecording','stopProjectPreview','stopRecording','stopMelodyPlayback','stopLabPlayback','stopPerformanceTake','releasePerformanceKeys','stopArrangementPlayback','stopMetronome','renderProjects','renderLabKeyboard','syncLabControls','startLabVisualizer','ensureArrangementTracks','renderArrangement'])context[name]=()=>calls.push(name);
  const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
  vm.runInContext(app.slice(app.indexOf('function switchView(view)'),app.indexOf('function formatLabValue(')),context);
+ vm.runInContext(navigationRuntime,context);
  vm.runInContext(fs.readFileSync(path.join(root,'workspace-pages.js'),'utf8'),context);
- return {context,state,views,nav,links,location,history,listeners,domListeners,calls,tracks,body,dx7Details,demoDrawer};
+ return {context,state,views,links,location,history,listeners,domListeners,calls,tracks,body,dx7Details,demoDrawer};
 }
 test('Smart Score is a peer page and browser Back preserves the open arrangement',()=>{
  const f=fixture('?page=score');
@@ -47,7 +58,7 @@ test('legacy resources open their current hosts and browser back preserves track
  assert.equal(f.dx7Details.open,true);
  assert.equal(f.views.arrangementView.hidden,true);
  assert.equal(f.views.soundsView.hidden,false);
- assert.equal(f.nav.find(item=>item.dataset.view==='sounds').attributes['aria-current'],'page');
+ assert.equal(f.context.MeldWorkspacePages.getView(),'sounds');
  assert.equal(f.links[1].attributes['aria-current'],'page');
  assert.equal(f.location.search,'?page=sounds');
  assert.equal(f.body.classList.values.has('show-arrangement-studio'),false);

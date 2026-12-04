@@ -2,9 +2,9 @@
 
 Cloudflare Worker 后端，Sites 托管 ChatGPT 登录，D1 按账户保存作品、音色、素材元数据、编曲和录音草稿、实验室设置及助手对话；R2 保存音频原件。公开浏览不需要登录，所有账户读写必须有 Sites 注入的身份。保留访客浏览器数据，可手动导入。
 
-`npm test` 验证账户隔离、版本冲突、删除保护、上传限制及页面切换。`npm run build` 生成 dist/server 和 dist/client。D1 迁移保存在 drizzle，发布时自动应用。单条 JSON 记录上限 512 KB，单次 200 条，单个录音上限 25 MB。
+`npm test` 验证账户隔离、版本冲突、删除保护、上传限制及页面切换。`npm run build` 生成 dist/server 和 dist/client。浏览器预览和离线版本使用 dist/client/index.html，public/index.html 是构建模板。D1 迁移保存在 drizzle，发布时自动应用。单条 JSON 记录上限 512 KB，单次 200 条，单个录音上限 25 MB。
 
-已有网页六条分轨为 192 kbps MP3 试听副本，原始 FLAC 在 assets/stem-inputs。安装 numpy 和 soundfile==0.13.1（libsndfile 1.2.2），运行 python build-web-audio.py，可重建忽略的音频并校验哈希。然后 node check-site.mjs 校验资源与脚本。不要将用户数据、密钥或数据库备份提交到 Git。
+已有网页六条分轨为 192 kbps MP3 试听副本，原始 FLAC 在 assets/stem-inputs。安装 numpy 和 soundfile==0.13.1（libsndfile 1.2.2），运行 python build-web-audio.py，可重建忽略的音频并校验哈希。然后 npm run build 并运行 node check-site.mjs 校验资源与脚本。不要将用户数据、密钥或数据库备份提交到 Git。
 
 AI 模型服务和任意歌曲的自动分轨需要独立的推理服务；此后端不虚构生成结果，也不包含模型密钥。
 

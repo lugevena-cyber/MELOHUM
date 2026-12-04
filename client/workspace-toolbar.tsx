@@ -1,5 +1,11 @@
+import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { create } from 'zustand';
+import { SoundBrowser } from './sound-browser';
+import type { SoundLibrary } from './sound-browser';
+import { WorkspaceNav } from './workspace-nav';
+import type { WorkspaceNavigation } from './workspace-navigation';
 import { labels, layouts } from './workspace-toolbar-layout';
 export { createArrangementRollHeader } from './arrangement-roll-header';
 export { createArrangementSections } from './arrangement-sections';
@@ -92,7 +98,7 @@ function WorkspaceToolbar() {
   </>;
 }
 
-function mountToolbar(bar: HTMLElement, nav: HTMLElement, main: HTMLElement, header: HTMLElement) {
+function mountToolbar(bar: HTMLElement, main: HTMLElement, header: HTMLElement, navigation: WorkspaceNavigation) {
   // Until each page migrates, its original controls own the project and playback state.
   const sources = new MutationObserver(scheduleRefresh);
   let frame = 0;
@@ -101,7 +107,7 @@ function mountToolbar(bar: HTMLElement, nav: HTMLElement, main: HTMLElement, hea
 
   function refresh() {
     frame = 0;
-    const view = nav.querySelector<HTMLElement>('[aria-current="page"],.active')?.dataset.view ?? '';
+    const view = navigation.getView();
     const layout = Object.hasOwn(layouts,view) ? layouts[view] : undefined;
     const readCommands = (selectors: string[]) => selectors.map(readCommand).filter(command=>command!==null);
     const quick = readCommands(layout?.quick ?? []);
@@ -137,7 +143,7 @@ function mountToolbar(bar: HTMLElement, nav: HTMLElement, main: HTMLElement, hea
     return true;
   }
 
-  new MutationObserver(scheduleRefresh).observe(nav,{subtree:true,attributes:true,attributeFilter:['aria-current','class']});
+  navigation.subscribe(scheduleRefresh);
   new MutationObserver(scheduleRefresh).observe(main,{
     subtree:true,attributes:true,attributeFilter:['hidden','disabled','aria-disabled','aria-pressed','aria-expanded','aria-label','open'],
   });
@@ -157,8 +163,24 @@ function mountToolbar(bar: HTMLElement, nav: HTMLElement, main: HTMLElement, hea
   createRoot(bar).render(<WorkspaceToolbar />);
 }
 
+function ActiveWorkspaceNav({ navigation }: { navigation: WorkspaceNavigation }) {
+  const view = useSyncExternalStore(navigation.subscribe, navigation.getView);
+  return <WorkspaceNav view={view} onNavigate={navigation.navigate} />;
+}
+
 const bar = document.getElementById('workspaceToolbar');
 const header = bar?.closest('header');
 const nav = document.querySelector<HTMLElement>('.main-nav');
 const main = document.querySelector('main');
-if (bar && header && nav && main) mountToolbar(bar,nav,main,header);
+const workspace = window as Window & {
+  MeldWorkspacePages?: WorkspaceNavigation;
+  MeldSoundBrowser?: SoundLibrary;
+};
+const { MeldWorkspacePages: navigation, MeldSoundBrowser: soundLibrary } = workspace;
+const soundBrowser = document.getElementById('soundBrowser');
+if (soundBrowser && soundLibrary) {
+  const root = createRoot(soundBrowser);
+  flushSync(() => root.render(<SoundBrowser library={soundLibrary} />));
+}
+if (navigation && nav) createRoot(nav).render(<ActiveWorkspaceNav navigation={navigation} />);
+if (navigation && bar && header && main) mountToolbar(bar,main,header,navigation);

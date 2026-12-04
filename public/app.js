@@ -3607,15 +3607,9 @@ async function initializeCloud() {
 }
 
 function switchView(view) {
-  if (view === "hongkong") {
-    view = "arrangement";
-    document.getElementById("arrangementDemoDrawer").open = true;
-  }
-  if (view === "dx7") {
-    view = "sounds";
-    document.getElementById("dx7LibraryHost").closest("details").open = true;
-  }
-  if (!["studio", "works", "lab", "arrangement", "sounds", "score"].includes(view)) return;
+  const navigation = globalThis.MeldWorkspacePages;
+  view = navigation?.select(view);
+  if (!view) return;
   const previous=state.currentView;
   const hooks=workspaceViewHooks();
   if(previous!==view)hooks[previous]?.exit?.();
@@ -3624,44 +3618,13 @@ function switchView(view) {
     stopMetronome();
   }
   state.currentView = view;
-  document.body.classList.toggle("show-arrangement-studio", view === "arrangement");
-  document.querySelectorAll(".nav-item").forEach((item) => {
-    const active = item.dataset.view === view;
-    item.classList.toggle("active", active);
-    if (active) item.setAttribute("aria-current", "page");
-    else item.removeAttribute("aria-current");
-  });
-  els.studioView.hidden = view !== "studio";
-  els.worksView.hidden = view !== "works";
-  els.labView.hidden = view !== "lab";
-  els.arrangementView.hidden = view !== "arrangement";
-  els.studioView.classList.toggle("active", view === "studio");
-  els.worksView.classList.toggle("active", view === "works");
-  els.labView.classList.toggle("active", view === "lab");
-  els.arrangementView.classList.toggle("active", view === "arrangement");
-  const sounds = document.getElementById("soundsView");
-  sounds.hidden = view !== "sounds";
-  sounds.classList.toggle("active", view === "sounds");
-  const score = document.getElementById("scoreView");
-  score.hidden = view !== "score";
-  score.classList.toggle("active", view === "score");
+  navigation.display(view);
   placeArrangementAssistant(view);
-  globalThis.MeldWorkspacePages?.onViewChange(view);
+  navigation.onViewChange(view);
   els.saveProjectBtn.hidden = view !== "studio" && view !== "arrangement";
   els.exportBtn.hidden = view !== "studio";
 
   hooks[view]?.enter?.();
-  const shortcut = document.querySelector(".site-footer span:last-child");
-  if (shortcut) {
-    shortcut.textContent =
-      view === "studio"
-        ? "SPACE 播放 · R 录音"
-        : view === "lab"
-          ? "A–K 演奏 · SPACE 琶音"
-          : view === "arrangement"
-            ? "A–K 演奏 · R 分轨录制 · SPACE 播放/停止"
-            : "LOCAL LIBRARY";
-  }
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
@@ -5275,9 +5238,6 @@ function setupEventListeners() {
     if (fill) fillArrangementTrack(fill.dataset.fillTrack);
   });
 
-  document.querySelectorAll(".nav-item").forEach((item) => {
-    item.addEventListener("click", () => switchView(item.dataset.view));
-  });
   document.querySelector(".brand").addEventListener("click", (event) => {
     event.preventDefault();
     switchView("studio");

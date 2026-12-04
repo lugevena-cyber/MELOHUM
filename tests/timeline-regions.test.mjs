@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import '../public/timeline-regions.js';
+import { transform } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 
-const { regions, move, split, repeat } = globalThis.MeldTimelineRegions;
+const source = await readFile(new URL('../client/timeline-regions.ts', import.meta.url), 'utf8');
+const { code } = await transform(source, { loader: 'ts', format: 'esm' });
+const { regions, move, split, repeat } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('MIDI regions end at their last note and can still be split and moved', () => {
   const notes = [.25, .75, 5.25, 5.75].map(start => ({ midi: 60, start, duration: .125 }));
