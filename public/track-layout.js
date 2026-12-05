@@ -1,27 +1,16 @@
 const trackEditing={drag:null,suppressClick:false};
 const trackLayoutHistory=MeldArrangementEdit.createHistory();
-let arrangementTrackSelection=null;
 
 function selectedArrangementTrack(){
- return arrangement.tracks.find(track=>track.id===arrangementTrackSelection);
+ return arrangementDocument.selectedTrack();
 }
 
 function syncArrangementTrackSelection(){
  syncAiTrackSelection();
- const id=selectedArrangementTrack()?.id;
- for(const container of [els.arrangementTrackHeaders,els.arrangementLanes]){
-  for(const row of container.querySelectorAll('[data-track-id]')){
-   const selected=row.dataset.trackId===id;
-   row.classList.toggle('selected',selected);
-   row.querySelector('[data-select-track]')?.setAttribute('aria-pressed',String(selected));
-  }
- }
 }
 
 function selectArrangementTrack(id,{restartLoop=true}={}){
- if(id!==null&&!arrangement.tracks.some(track=>track.id===id))return;
- if(arrangementTrackSelection===id)return;
- arrangementTrackSelection=id;
+ if(!arrangementDocument.selectTrack(id))return;
  syncArrangementTrackSelection();
  renderPerformanceKeyboard();
  renderTrackChannelStrip();
@@ -61,7 +50,7 @@ function deleteArrangementTracks(ids){
  stopArrangementPlayback(false);
  arrangement.tracks=arrangement.tracks.filter(track=>!ids.has(track.id));
  recordTrackLayout({kind:'delete',before,removed});
- if(ids.has(arrangementTrackSelection))arrangementTrackSelection=null;
+ if(ids.has(arrangementDocument.selection.getState().trackId))arrangementDocument.selectTrack(null);
  calculateArrangementDuration();persistArrangement();renderArrangement();
  return removed.length;
 }
@@ -71,7 +60,7 @@ function undoTrackLayout(redo=false){
  const result=trackLayoutHistory.step(redo,arrangement.tracks,{
   releaseKeys:releasePerformanceKeys,
   stop:()=>stopArrangementPlayback(false),
-  clearSelection(ids){if(ids.has(arrangementTrackSelection))arrangementTrackSelection=null;},
+  clearSelection(ids){if(ids.has(arrangementDocument.selection.getState().trackId))arrangementDocument.selectTrack(null);},
   clone:cloneArrangementTrackData,
  });
  if(!result)return;

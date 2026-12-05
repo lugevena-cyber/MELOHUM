@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from 'zustand';
+import type { StoreApi } from 'zustand';
 import { regions, visiblePeaks } from './timeline-regions';
 
 type Note = {midi: number; start: number; duration: number; timelineRegion?: string};
@@ -99,18 +100,19 @@ type TimelineView = {
   rows: TrackView[];
   scale?: Timeline;
   armed?: string;
-  selected?: string;
   ticks: RulerTick[];
 };
 
-export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement) {
+export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement, selection: StoreApi<{trackId:string|null}>) {
   const store=createStore<TimelineView>(()=>({rows:[],ticks:[]}));
   function Headers() {
-    const {rows,armed,selected}=useStore(store);
+    const {rows,armed}=useStore(store);
+    const selected=useStore(selection,state=>state.trackId);
     return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} armed={row.track.id===armed} selected={row.track.id===selected}/>);
   }
   function Lanes() {
-    const {rows,scale,selected}=useStore(store);
+    const {rows,scale}=useStore(store);
+    const selected=useStore(selection,state=>state.trackId);
     if(!scale)return null;
     return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} selected={selected===track.id}/>);
   }
@@ -126,8 +128,8 @@ export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: H
     rulerRoot.render(<Ruler/>);
   });
   return {
-    render(rows: TrackView[], scale: Timeline, armed: string|undefined, selected: string|undefined, ticks: RulerTick[]) {
-      flushSync(()=>store.setState({rows:rows.map(row=>({...row,track:{...row.track}})),scale,armed,selected,ticks}));
+    render(rows: TrackView[], scale: Timeline, armed: string|undefined, ticks: RulerTick[]) {
+      flushSync(()=>store.setState({rows:rows.map(row=>({...row,track:{...row.track}})),scale,armed,ticks}));
     },
     updateLane(track: Track) {
       if(!store.getState().scale)return;

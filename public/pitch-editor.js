@@ -1,5 +1,6 @@
 // Non-destructive note editing; source samples and uploaded audio stay unchanged.
-const melodyEditor = { source:null, selected:-1, drag:null, history:[], redo:[], geometry:null, bodies:[], handles:[], ends:[], mode:'move', blank:false, rebuild:true, fieldDraft:null, scaleSnap:true,viewport:null };
+const melodyEditor = { source:null, selected:-1, drag:null,  geometry:null, bodies:[], handles:[], ends:[], mode:'move', blank:false, rebuild:true, fieldDraft:null, scaleSnap:true,viewport:null };
+let studioNoteEdits;
 const editorElement = id => document.getElementById(id);
 function pitchLabel(midi) {
   const note = noteNameFromMidi(midi,state.key ? usesFlatSpelling(state.key) : false);
@@ -8,24 +9,21 @@ function pitchLabel(midi) {
 function syncPitchEditorSource() {
   if (melodyEditor.source === state.notes) return;
   melodyEditor.source=state.notes; melodyEditor.selected=-1; melodyEditor.drag=null;
-  melodyEditor.history=[]; melodyEditor.redo=[]; melodyEditor.bodies=[]; melodyEditor.handles=[]; melodyEditor.ends=[];
+  studioNoteEdits ??= MeldWorkspaceUI.createStudioNoteEdits(state);
+  studioNoteEdits.history.clear(); melodyEditor.bodies=[]; melodyEditor.handles=[]; melodyEditor.ends=[];
   melodyEditor.viewport=null; melodyEditor.rebuild=true; melodyEditor.blank=Boolean(state.rhythmHits?.length); melodyEditor.fieldDraft=null;
   MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),0);
 }
 function pitchEditingAvailable() { return state.view==='pitch' && !state.isRecording && !state.isAnalyzing; }
-function editorSnapshot() { return {key:state.key,notes:state.notes.map(note=>({...note})),duration:state.duration,selected:melodyEditor.selected,edited:state.notesEdited,rhythmHits:(state.rhythmHits||[]).map(h=>({...h}))}; }
-function editorChanged(before) { return before.key!==state.key || JSON.stringify(before.notes)!==JSON.stringify(state.notes); }
+function editorSnapshot() { return studioNoteEdits.capture(melodyEditor.selected); }
 function restoreEditorSnapshot(snapshot) {
-  state.notes.splice(0,state.notes.length,...snapshot.notes.map(note=>({...note})));
-  state.rhythmHits=(snapshot.rhythmHits||[]).map(h=>({...h}));
-  state.key=snapshot.key;
-  state.duration=snapshot.duration; state.notesEdited=snapshot.edited;
-  melodyEditor.selected=snapshot.selected; melodyEditor.rebuild=true;
+  melodyEditor.selected=studioNoteEdits.restore(snapshot);
+  melodyEditor.rebuild=true;
 }
 function commitEditorChange(before,status) {
-  if (!editorChanged(before)) return;
-  melodyEditor.history.push(before); if (melodyEditor.history.length>100) melodyEditor.history.shift();
-  melodyEditor.redo=[]; state.notesEdited=true; state.demoMode=false;
+  if (!studioNoteEdits.changed(before)) return;
+  studioNoteEdits.history.record(before);
+  state.notesEdited=true; state.demoMode=false;
   if(before.key===state.key)state.duration=Math.max(before.duration||8,8,...state.notes.map(note=>note.start+note.duration+.35));
   updatePitchEditUI(status);
 }
@@ -84,8 +82,8 @@ function syncPitchEditorControls() {
   editorElement('pitchDownBtn').disabled=!note || note.midi<=24;
   editorElement('pitchUpBtn').disabled=!note || note.midi>=96;
   editorElement('pitchDeleteBtn').disabled=!note;
-  editorElement('pitchUndoBtn').disabled=!melodyEditor.history.length;
-  editorElement('pitchRedoBtn').disabled=!melodyEditor.redo.length;
+  editorElement('pitchUndoBtn').disabled=!studioNoteEdits.history.canUndo;
+  editorElement('pitchRedoBtn').disabled=!studioNoteEdits.history.canRedo;
   const pitches=Array.from({length:73},(_,i)=>i+24).filter(midi=>isEditorScaleMidi(midi)||midi===note?.midi).map(midi=>`<option value="${midi}">${pitchLabel(midi)}${isEditorScaleMidi(midi)?'':'（原音·调外）'}</option>`).join('');if(editorElement('notePitch').innerHTML!==pitches)editorElement('notePitch').innerHTML=pitches;
   editorElement('editorKeyTonic').value=String(state.key?.tonic??0);editorElement('editorKeyMode').value=state.key?.mode||'major';
   const fields={noteStart:note?.start,noteDuration:note?.duration,notePitch:note?.midi};
@@ -151,9 +149,8 @@ function stepEditorPitch(direction,chromatic=false,octave=false) {
 }
 function undoEditorPitch(redo=false) {
   if(!pitchEditingAvailable() || melodyEditor.drag)return;
-  const from=redo?melodyEditor.redo:melodyEditor.history,to=redo?melodyEditor.history:melodyEditor.redo;
-  const snapshot=from.pop();if(!snapshot)return;
-  stopMelodyPlayback(); to.push(editorSnapshot());restoreEditorSnapshot(snapshot);updatePitchEditUI();
+  const snapshot=studioNoteEdits.history.step(redo,editorSnapshot);if(!snapshot)return;
+  stopMelodyPlayback();restoreEditorSnapshot(snapshot);updatePitchEditUI();
 }
 function beginPitchDrag(event,index,action='move') {
   if(event.button!==0 || !pitchEditingAvailable() || melodyEditor.drag)return;

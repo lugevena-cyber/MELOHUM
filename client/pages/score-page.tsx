@@ -134,15 +134,7 @@ export function ScorePage() {
           <div id="scoreNotation" className="score-notation" role="region" tabIndex={0} aria-label="数字五线谱" hidden></div>
           <details id="scoreEdit" className="score-meta" hidden>
             <summary>纠正音高</summary>
-            <div className="score-edit">
-              <label>声部 <select id="scoreEditPart"></select></label>
-              <label>小节 <select id="scoreEditMeasure"></select></label>
-              <label>音符 <select id="scoreEditNote"></select></label>
-              <label>书写音高 <input id="scoreEditPitch" type="text" aria-label="书写音高，例如 F#4 或 Bb3" placeholder="例如 F#4" maxLength={5} /></label>
-              <button id="scoreEditAudition" type="button">试听此音</button>
-              <button id="scoreEditApply" type="button">应用音高</button>
-              <output id="scoreEditStatus" role="status"></output>
-            </div>
+            <div className="score-edit" id="scorePitchCorrection"></div>
           </details>
           <details id="scoreFileInfo" className="score-meta" hidden>
             <summary>文件信息</summary>

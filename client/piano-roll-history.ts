@@ -1,3 +1,4 @@
+import { createEditHistory } from './edit-history';
 import type { PianoRollNote } from './piano-roll-core';
 
 export function copyRollNotes(notes: readonly PianoRollNote[]) {
@@ -9,28 +10,18 @@ export function replaceRollNotes(target: PianoRollNote[], notes: readonly PianoR
 }
 
 export function createPianoRollHistory() {
-  const undo: PianoRollNote[][] = [];
-  const redo: PianoRollNote[][] = [];
-
+  const history=createEditHistory<PianoRollNote[]>();
   return {
-    get canUndo() { return undo.length > 0; },
-    get canRedo() { return redo.length > 0; },
-    clear() {
-      undo.length = redo.length = 0;
-    },
-    record(before: PianoRollNote[], after: readonly PianoRollNote[]) {
-      if (JSON.stringify(before) === JSON.stringify(after)) return false;
-      undo.push(before);
-      if (undo.length > 100) undo.shift();
-      redo.length = 0;
+    get canUndo(){return history.canUndo;},
+    get canRedo(){return history.canRedo;},
+    clear:history.clear,
+    record(before:PianoRollNote[],after:readonly PianoRollNote[]){
+      if(JSON.stringify(before)===JSON.stringify(after))return false;
+      history.record(before);
       return true;
     },
-    step(forward: boolean, current: readonly PianoRollNote[]) {
-      const source = forward ? redo : undo;
-      const destination = forward ? undo : redo;
-      const previous = source.pop();
-      if (previous) destination.push(copyRollNotes(current));
-      return previous;
+    step(forward:boolean,current:readonly PianoRollNote[]){
+      return history.step(forward,()=>copyRollNotes(current));
     },
   };
 }

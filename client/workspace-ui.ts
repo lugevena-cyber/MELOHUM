@@ -10,3 +10,7 @@ export { openEditor, openConfirmation } from './workspace-form-dialog';
 export { mountAdmin } from './workspace-admin';
 export { openInstrumentPicker } from './workspace-instrument-picker';
 export { mountAccountStorage } from './workspace-account-storage';
+export * as score from './score-ui';
+export { createArrangementDocument } from './arrangement-document';
+export { createEditHistory } from './edit-history';
+export { createStudioNoteEdits } from './studio-note-edits';

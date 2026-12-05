@@ -1,4 +1,4 @@
-function arrangementTemplateSnapshot(){return {tracks:arrangement.tracks.map(cloneArrangementTrackData),bpm:arrangement.bpm,baseBpm:arrangement.baseBpm,duration:arrangement.duration,sections:arrangement.sections||[],templateMeta:arrangement.templateMeta||null,activeProjectId:state.activeProjectId};}
+function arrangementTemplateSnapshot(){return arrangementDocument.snapshot(state.activeProjectId,cloneArrangementTrackData);}
 function restoreBeforeTemplate(){
  const raw=localStorage.getItem(accountStorageKey('meld.template-backup.v1'));if(!raw)return;
  try{const backup=JSON.parse(raw);globalThis.MeldNightPocket?.pausePreview();stopPerformanceTake();releasePerformanceKeys();stopArrangementPlayback();Object.assign(arrangement,backup);state.activeProjectId=backup.activeProjectId||null;performanceInput.history=[];performanceInput.trackId=arrangement.tracks[0]?.id||null;els.tempoInput.value=String(arrangement.bpm);persistArrangement();renderArrangement();showToast('已恢复载入模板前的编曲');}catch{showToast('恢复副本无法读取');}

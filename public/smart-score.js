@@ -40,8 +40,7 @@
   let position = 0;
   let previewTempo;
   let notationZoom = 1;
-  const digitalUndo = [];
-  const digitalRedo = [];
+  const digitalHistory = MeldWorkspaceUI.createEditHistory(20);
   const readDigitalSnapshot = () => ({
     raw:scoreDocument && new XMLSerializer().serializeToString(scoreDocument),
     name:digitalName, bpm:el('scoreTempo').value, previewTempo
@@ -49,79 +48,52 @@
 
   function updateDigitalHistory() {
     el('scoreNotationUndo').hidden = el('scoreNotationRedo').hidden = writing;
-    el('scoreNotationUndo').disabled = !digitalUndo.length;
-    el('scoreNotationRedo').disabled = !digitalRedo.length;
-    el('scoreNotationTools').hidden = !(scoreDocument || digitalUndo.length || digitalRedo.length);
+    el('scoreNotationUndo').disabled = !digitalHistory.canUndo;
+    el('scoreNotationRedo').disabled = !digitalHistory.canRedo;
+    el('scoreNotationTools').hidden = !(scoreDocument || digitalHistory.canUndo || digitalHistory.canRedo);
   }
 
   function rememberDigitalEdit(previous) {
-    digitalUndo.push(previous);
-    if (digitalUndo.length > 20) digitalUndo.shift();
-    digitalRedo.length = 0;
+    digitalHistory.record(previous);
     updateDigitalHistory();
   }
 
-  for (const [id, from, to] of [
-    ['scoreNotationUndo',digitalUndo,digitalRedo], ['scoreNotationRedo',digitalRedo,digitalUndo]
-  ]) el(id).addEventListener('click',async () => {
-    if (!from.length || writing) return;
-    const previous = from.pop();
-    to.push(readDigitalSnapshot());
-    await showDigital(previous.raw,previous.name,previous.bpm,null,false,{
-      previewTempo:previous.previewTempo,preserveHistory:true
+  for (const [id,forward] of [['scoreNotationUndo',false],['scoreNotationRedo',true]]) {
+    el(id).addEventListener('click',async()=>{
+      if(writing)return;
+      const previous=digitalHistory.step(forward,readDigitalSnapshot);
+      if(!previous)return;
+      await showDigital(previous.raw,previous.name,previous.bpm,null,false,{
+        previewTempo:previous.previewTempo,preserveHistory:true,
+      });
     });
-  });
+  }
 
-  const editPart = el('scoreEditPart');
-  const editMeasure = el('scoreEditMeasure');
-  const editNote = el('scoreEditNote');
-  const editPitch = el('scoreEditPitch');
-  const editStatus = el('scoreEditStatus');
+  const correction = el('scorePitchCorrection');
   const pitchElement = (pitch, name) => Array.from(pitch.children).find(element => element.localName === name);
   const writtenPitch = pitch => {
     const alter = Number(pitchElement(pitch, 'alter')?.textContent || 0);
     const sign = alter < 0 ? 'b'.repeat(-alter) : '#'.repeat(alter);
     return pitchElement(pitch, 'step').textContent.trim() + sign + pitchElement(pitch, 'octave').textContent.trim();
   };
-  const partNotes = () => score.tracks[Number(editPart.value)]?.notes || [];
-  const selectedNote = () => partNotes()[Number(editNote.value)];
-  const updatePitchInput = () => {
-    const note = selectedNote();
-    editPitch.value = note ? writtenPitch(note.pitches[0]) : '';
-    el('scoreEditAudition').disabled = !note;
-    el('scoreEditApply').disabled = !note;
-  };
-
-  function updateNoteChoices() {
-    editNote.replaceChildren(...partNotes().flatMap((note, index) => note.measure === editMeasure.value
-      ? [new Option((index + 1) + ' · ' + writtenPitch(note.pitches[0]), String(index))]
-      : []));
-    updatePitchInput();
+  function updateEditor(options) {
+    const parts=score.tracks.flatMap((part,index)=>part.notes.length?[{
+      index,name:part.name,notes:part.notes.map((note,index)=>({index,measure:note.measure,pitch:writtenPitch(note.pitches[0])})),
+    }]:[]);
+    MeldWorkspaceUI.score.renderScoreCorrection(correction,{
+      parts,initial:options.editorSelection,status:options.editorStatus,audition:auditionNote,apply:applyPitch,
+    });
+    el('scoreEdit').hidden=!parts.length;
   }
 
-  function updateMeasureChoices() {
-    const measures = [...new Set(partNotes().map(note => note.measure))];
-    editMeasure.replaceChildren(...measures.map(measure => new Option(measure, measure)));
-    updateNoteChoices();
-  }
-
-  function updateEditor() {
-    el('scoreEdit').hidden = !score.tracks.some(part => part.notes.length);
-    editPart.replaceChildren(...score.tracks.flatMap((part, index) =>
-      part.notes.length ? [new Option(part.name, String(index))] : []));
-    updateMeasureChoices();
-  }
-
-  editPart.addEventListener('change', updateMeasureChoices);
-  editMeasure.addEventListener('change', updateNoteChoices);
-  editNote.addEventListener('change', updatePitchInput);
-  el('scoreEditAudition').addEventListener('click', async () => {
-    const note = selectedNote();
+  const selectedNote = choice => score?.tracks[choice.part]?.notes[choice.note];
+  async function auditionNote(choice) {
+    const note = selectedNote(choice);
     if (!note) return;
     const documentAtStart = scoreDocument;
     const instrument = el('scoreInstrument').value;
     const midi = note.midi + transpose();
-    if (midi < 0 || midi > 127) { editStatus.textContent = '移调后的音高超出可播放范围。'; return; }
+    if (midi < 0 || midi > 127) return '移调后的音高超出可播放范围。';
     try {
       const context = getAudioContext();
       await context.resume();
@@ -129,20 +101,19 @@
       if (documentAtStart !== scoreDocument || el('scoreView').hidden) return;
       schedulePatchVoice(instrument,midi,context.currentTime+.01,.38,LAB_DEFAULTS[instrument],context.destination,.65);
     } catch {
-      if (documentAtStart === scoreDocument) editStatus.textContent = '当前音色暂时无法试听。';
+      if (documentAtStart === scoreDocument) return '当前音色暂时无法试听。';
     }
-  });
-  el('scoreEditApply').addEventListener('click', async () => {
-    const parts = /^([A-Ga-g])([#♯]{1,2}|[b♭]{1,2})?(-1|[0-9])$/.exec(editPitch.value.trim());
-    const note = selectedNote();
-    if (!parts || !note) { editStatus.textContent = '请输入音名和八度，例如 F#4 或 Bb3。'; return; }
+  }
+  async function applyPitch(choice,value) {
+    const parts = /^([A-Ga-g])([#♯]{1,2}|[b♭]{1,2})?(-1|[0-9])$/.exec(value.trim());
+    const note = selectedNote(choice);
+    if (!parts || !note) return '请输入音名和八度，例如 F#4 或 Bb3。';
     const [, step, sign = '', octave] = parts;
     const alter = sign.length * (/^[b♭]/.test(sign) ? -1 : 1);
     const base = {C:0,D:2,E:4,F:5,G:7,A:9,B:11};
     const midi = (Number(octave) + 1) * 12 + base[step.toUpperCase()] + alter;
-    if (midi < 0 || midi > 127) { editStatus.textContent = '音高超出 MIDI 范围。'; return; }
+    if (midi < 0 || midi > 127) return '音高超出 MIDI 范围。';
     const previous = readDigitalSnapshot();
-    const keep = [editPart.value, editMeasure.value, editNote.value];
     for (const pitch of note.pitches) {
       const parent = pitch.parentElement;
       const old = pitchElement(pitch, 'alter');
@@ -157,17 +128,10 @@
       pitchElement(parent, 'accidental')?.remove();
     }
     if (await showDigital(new XMLSerializer().serializeToString(scoreDocument), digitalName, el('scoreTempo').value,
-      null,false,{previewTempo,preserveHistory:true})) {
+      null,false,{previewTempo,preserveHistory:true,editorSelection:choice,editorStatus:'音高已应用到数字谱，可下载修订版 MusicXML。'})) {
       rememberDigitalEdit(previous);
-      editPart.value = keep[0];
-      updateMeasureChoices();
-      editMeasure.value = keep[1];
-      updateNoteChoices();
-      editNote.value = keep[2];
-      updatePitchInput();
-      editStatus.textContent = '音高已应用到数字谱，可下载修订版 MusicXML。';
     }
-  });
+  }
 
   function downloadDigital(bytes, extension, type) {
     const link = document.createElement('a');
@@ -238,90 +202,12 @@
     return keyboardLow+12 + MeldScoreWriter.numberedTonic(writtenKey()).midi-60 + MeldScoreWriter.degreeOffsets[degree-1];
   }
 
-  for (let degree=0;degree<=7;degree++) {
-    const button=document.createElement('button');
-    button.type='button';
-    button.textContent=String(degree);
-    button.setAttribute('aria-label',degree ? '音级 '+degree : '休止符 0');
-    button.addEventListener('click',()=>{
-      if (!degree) { if(!take)appendWritten(); return; }
-      const id=Symbol();
-      startKey(id,degreeMidi(degree));
-      setTimeout(()=>endKey(id),180);
-    });
-    degreeKeys.append(button);
-  }
-
-  function numberedNotation(data, expression) {
-    const root=document.createElement('div');
-    root.className='score-numbered';
-    root.dataset.barBeats=data.beatsPerBar;
-    if (data.title) {
-      const title=document.createElement('h3');
-      title.className='score-numbered-title';
-      title.textContent=data.title;
-      root.append(title);
-    }
-    const info=document.createElement('p');
-    info.className='score-numbered-info';
-    info.textContent='1 = '+data.tonic.replace('b','♭').replace('#','♯')+'　'+data.meter+(expression?'　'+expression:'');
-    root.append(info);
-    data.bars.forEach((bar,index)=>{
-      const staves=data.recognized ? bar.voices : bar;
-      const measure=document.createElement('section');
-      measure.className='score-numbered-measure';
-      measure.dataset.measure=String(index);
-      if (data.recognized) {
-        measure.dataset.start=bar.start;
-        measure.dataset.end=bar.end;
-      }
-      const heading=document.createElement('small');
-      heading.textContent='第 '+(bar.number || index+1)+' 小节'+(bar.meter ? ' · '+bar.meter : '');
-      measure.append(heading);
-      for(const {name,voices} of staves){
-        for(const [voiceIndex,voice] of voices.entries()){
-          const row=document.createElement('div');
-          row.className='score-numbered-row';
-          const part=document.createElement('small');
-          part.textContent=voiceIndex ? name+' '+(voiceIndex+1) : name;
-          row.append(part);
-          for(const note of voice){
-            const token=document.createElement('span');
-            token.className='score-numbered-token';
-            token.dataset.ticks=data.recognized ? note.length*8 : note.length;
-            token.dataset.onset=data.recognized ? note.start : note.start/8;
-            const digits=document.createElement('span');
-            digits.className='score-numbered-digits';
-            for(const label of note.labels){
-              const digit=document.createElement('span');
-              digit.textContent=label.text;
-              digit.dataset.above=label.octave>0?'·'.repeat(label.octave):'';
-              digit.dataset.below=label.octave<0?'·'.repeat(-label.octave):'';
-              digits.append(digit);
-            }
-            token.append(digits);
-            const rest = note.labels.every(label=>label.text==='0');
-            const extension = data.recognized ? note.extension : Math.max(0,Math.floor(note.length/8)-1);
-            if (extension) token.append((rest ? ' 0' : ' –').repeat(extension));
-            if (data.recognized) {
-              token.dataset.lines=note.lines;
-              if (note.dots) token.append('.'.repeat(note.dots));
-              if (note.tuplet || note.detail) {
-                const timing=document.createElement('sup');
-                timing.textContent=note.tuplet ? String(note.tuplet) : Number(note.length.toFixed(2))+' 拍';
-                token.append(timing);
-              }
-            }
-            if (note.to && !rest) token.append('⌒');
-            row.append(token);
-          }
-          measure.append(row);
-        }
-      }
-      root.append(measure);
-    });
-    return root;
-  }
+  MeldWorkspaceUI.score.renderDegreeKeys(degreeKeys,degree=>{
+    if (!degree) { if(!take)appendWritten(); return; }
+    const id=Symbol();
+    startKey(id,degreeMidi(degree));
+    setTimeout(()=>endKey(id),180);
+  });
 
   function updateKeyboardHighlight(seconds = null) {
     if (!writing) return;
@@ -796,29 +682,6 @@
     updateControls();
   }
 
-  function writtenHeader(metadata) {
-    const header = document.createElement('header');
-    header.className = 'score-paper-header';
-    const title = document.createElement('h3');
-    title.textContent = metadata.title;
-    const descriptors = document.createElement('div');
-    const credits = document.createElement('div');
-    credits.className = 'score-paper-credits';
-    const line = (column,text,role) => {
-      const paragraph = document.createElement('p');
-      paragraph.textContent = text;
-      if (role) paragraph.className = 'score-paper-'+role;
-      column.append(paragraph);
-    };
-    const keyName = metadata.key.name.replace('b','♭').replace('#','♯');
-    line(descriptors,keyName+(metadata.key.mode==='minor'?' 小调':' 大调'));
-    line(descriptors,'配器：'+metadata.instrumentName);
-    if (metadata.composer) line(credits,'作曲：'+metadata.composer,'composer');
-    if (metadata.lyricist) line(credits,'作词：'+metadata.lyricist,'lyricist');
-    header.append(title,descriptors,credits);
-    return header;
-  }
-
   async function showDigital(raw, name, bpm = '', metadata = null, keepTransport = false, options = {}) {
     const ticket = ++notationId;
     if (!keepTransport) stopTransport();
@@ -829,19 +692,18 @@
       score = scoreDocument = null;
       previewTempo = options.previewTempo;
       if (!options.preserveHistory) {
-        digitalUndo.length = 0;
-        digitalRedo.length = 0;
+        digitalHistory.clear();
         notationZoom = 1;
       }
       updateControls();
     }
     el('scoreNotationTools').hidden = true;
-    notation.replaceChildren();
+    MeldWorkspaceUI.score.renderScorePaper(notation);
     notation.hidden = true;
     el('scorePrint').disabled = true;
     if (!keepTransport) el('scoreXmlExport').disabled = true;
     el('scoreEdit').hidden = true;
-    editStatus.textContent = '';
+    MeldWorkspaceUI.score.renderScoreCorrection(correction);
     el('scoreDigitalEmpty').hidden = false;
     el('scoreDigitalEmpty').textContent = raw ? '正在排版乐谱…' : '导入数字乐谱，或识别图片、PDF 和音频中的音符。';
     if (!keepTransport) {
@@ -865,13 +727,7 @@
       const numbered = metadata?.numbered || parser.readNumberedScore(doc);
       const Renderer = numbered ? null : await loadRenderer();
       if (ticket !== notationId) return;
-      host = numbered ? numberedNotation(numbered,metadata?.expression) : document.createElement('div');
-      if (!numbered) host.className='score-vex-host';
-      const paper = document.createElement('div');
-      paper.className = 'score-notation-paper';
-      if (metadata) paper.append(writtenHeader(metadata));
-      paper.append(host);
-      notation.append(paper);
+      host = MeldWorkspaceUI.score.renderScorePaper(notation,{data:numbered||undefined,metadata:metadata||undefined,expression:metadata?.expression});
       notation.hidden = false;
       applyNotationZoom();
       applyScoreTypography();
@@ -883,7 +739,6 @@
         await next.load(doc);
         if (ticket !== notationId) {
           next.clear();
-          host.remove();
           return;
         }
         next.render();
@@ -900,12 +755,11 @@
         updateControls();
         if (position || playback) moveCursor(position,true);
       } else readPlaybackScore();
-      updateEditor();
+      updateEditor(options);
       updateDigitalHistory();
       return true;
     } catch (error) {
       next?.clear();
-      host?.remove();
       if (ticket !== notationId) return;
       notation.hidden = true;
       el('scoreDigitalEmpty').textContent = error.message || '无法排版这份乐谱。';
@@ -1110,8 +964,7 @@
     recognitionRequest?.abort();
     recognitionRequest = null;
     recognitionButton.disabled = false;
-    recognitionNotes.replaceChildren();
-    recognitionNotes.hidden = true;
+    MeldWorkspaceUI.score.renderScoreWarnings(recognitionNotes,[]);
     recognitionStatus('');
   }
 
@@ -1182,12 +1035,7 @@
       if (controller.signal.aborted) return;
       rememberDigitalEdit(previous);
       recognitionStatus('已生成第 '+selectedPage+' 页的'+(result.kind === 'numbered' ? '简谱' : '五线谱')+'识别草稿，请校对。');
-      recognitionNotes.replaceChildren(...result.warnings.map(warning => {
-        const item = document.createElement('li');
-        item.textContent = warning;
-        return item;
-      }));
-      recognitionNotes.hidden = !result.warnings.length;
+      MeldWorkspaceUI.score.renderScoreWarnings(recognitionNotes,result.warnings);
     } catch (error) {
       if (!controller.signal.aborted) recognitionStatus(error.name === 'TimeoutError' ? '识谱超时，请裁切成更小的区域后重试。' : error.message, true);
     } finally {
@@ -1376,12 +1224,7 @@
       ['大小',`${(source.file.size / 1024).toFixed(1)} KB`],...source.details];
     if (source.type === 'pdf') data.push(['页数',String(source.pages)]);
     const list = el('scoreInfo');
-    list.replaceChildren(...data.flatMap(([key,value]) => {
-      const term = document.createElement('dt'), description = document.createElement('dd');
-      term.textContent = key;
-      description.textContent = value;
-      return [term,description];
-    }));
+    MeldWorkspaceUI.score.renderScoreInfo(list,data);
     list.hidden = false;
     el('scoreFileInfo').hidden = false;
     download.href = source.url;

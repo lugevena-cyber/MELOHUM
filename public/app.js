@@ -419,17 +419,8 @@ let cloudSession = null;
 let legacyProjects = [];
 let legacyCustomPatches = [];
 let authDialog;
-let arrangement = {
-  tracks: [],
-  bpm: 84,
-  baseBpm: 84,
-  duration: 12,
-  isPlaying: false,
-  playhead: 0,
-  nodes: [],
-  raf: null,
-  endTimer: null,
-};
+const arrangementDocument = MeldWorkspaceUI.createArrangementDocument();
+const arrangement = arrangementDocument.arrangement;
 let metronomeTimer = null;
 let metronomeNext = 0;
 let metronomeBeat = 0;
@@ -4109,43 +4100,14 @@ function updateLabParameter(key, value) {
 
 function loadArrangement() {
   try {
-    const stored = JSON.parse(localStorage.getItem(arrangementStorageKey()) || "null");
-    if (stored && Array.isArray(stored.tracks)) {
-      arrangement.tracks = stored.tracks
-        .filter((track) => track && track.id && Array.isArray(track.notes))
-        .map((track, index) => ({
-          ...track,
-          name: track.name || `音轨 ${index + 1}`,
-          volume: Number.isFinite(Number(track.volume)) ? Number(track.volume) : 78,
-          muted: Boolean(track.muted),
-          solo: Boolean(track.solo),
-          audioClips: Array.isArray(track.audioClips) ? track.audioClips.map(clip => ({...clip,peaks:[...(clip.peaks||[])]})) : [],
-        }));
-      arrangement.bpm = Math.max(50, Math.min(160, Number(stored.bpm) || 84));
-      arrangement.baseBpm = Math.max(
-        50,
-        Math.min(160, Number(stored.baseBpm || stored.bpm) || arrangement.bpm)
-      );
-      arrangement.duration = Math.max(8, Number(stored.duration) || 12);
-      arrangement.sections = Array.isArray(stored.sections) ? stored.sections : [];
-      arrangement.templateMeta = stored.templateMeta || null;
-    }
+    arrangementDocument.restore(JSON.parse(localStorage.getItem(arrangementStorageKey()) || 'null'),true);
   } catch {
     arrangement.tracks = [];
   }
 }
 
 function persistArrangement() {
-  const payload = {
-    tracks: arrangement.tracks.map(cloneArrangementTrackData),
-    bpm: arrangement.bpm,
-    baseBpm: arrangement.baseBpm,
-    duration: arrangement.duration,
-    sections: arrangement.sections || [],
-    templateMeta: arrangement.templateMeta || null,
-    activeProjectId: state.activeProjectId,
-    updatedAt: Date.now(),
-  };
+  const payload={...arrangementDocument.snapshot(state.activeProjectId,cloneArrangementTrackData),updatedAt:Date.now()};
   try { localStorage.setItem(arrangementStorageKey(), JSON.stringify(payload)); } catch {}
   queueBackendDocument('drafts',{id:'main',...payload});
   if (cloudEnabled) {
@@ -4162,11 +4124,6 @@ function persistArrangement() {
       }
     }
     return;
-  }
-  try {
-    localStorage.setItem(arrangementStorageKey(), JSON.stringify(payload));
-  } catch {
-    // Arrangement remains usable for the current session.
   }
 }
 
@@ -4300,12 +4257,12 @@ function renderArrangement() {
   els.arrangementTempoInput.value = String(arrangement.bpm);
   els.arrangementEmpty.hidden = arrangement.tracks.length > 0;
   arrangementTimeline ??= MeldWorkspaceUI.mountTimeline(
-    els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,
+    els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,arrangementDocument.selection,
   );
   arrangementTimeline.render(
     arrangement.tracks.map(track=>({track,instrument:getInstrumentDefinition(track.instrument)})),
     {duration,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm},performanceInput.trackId,
-    selectedArrangementTrack()?.id,arrangementRulerTicks(duration,tempoScale),
+    arrangementRulerTicks(duration,tempoScale),
   );
   updateArrangementPlayhead(arrangement.playhead);
   renderTrackLayoutState();
