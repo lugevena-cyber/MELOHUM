@@ -65,48 +65,17 @@ async function addAssistantImageFiles(files){
  for(const file of incoming){try{const image=await prepareAssistantImage(file);const bytes=arrangementAssistant.images.reduce((sum,item)=>sum+item.bytes,0);if(bytes+image.bytes>3*1024*1024)throw new Error('参考图片总大小不能超过 3 MB');arrangementAssistant.images.push(image);}catch(error){showToast(error.message);}}
  renderAssistantImages();
 }
-function assistantRichText(target,text){
- let list;
- const appendInline=(node,line)=>{
-  for(const fragment of line.split(/(\*\*[^*]+\*\*)/g)){
-   if(fragment.startsWith('**')&&fragment.endsWith('**')&&fragment.length>4){
-    const strong=document.createElement('strong');
-    strong.textContent=fragment.slice(2,-2);
-    node.append(strong);
-   }else node.append(document.createTextNode(fragment));
-  }
- };
- for(const line of text.split(/\r?\n/)){
-  if(!line.trim()){list=null;continue;}
-  const bullet=/^\s*[-*•]\s+(.+)$/.exec(line);
-  if(bullet){
-   if(!list){list=document.createElement('ul');target.append(list);}
-   const item=document.createElement('li');appendInline(item,bullet[1]);list.append(item);
-  }else{
-   list=null;
-   const item=document.createElement('p');appendInline(item,line);target.append(item);
-  }
- }
-}
 function renderAssistantMessages(){
- const log=assistantElement('assistantMessages');log.replaceChildren();
- for(const message of arrangementAssistant.messages){
-  const item=document.createElement('article'),label=document.createElement('small'),body=document.createElement('div');
-  item.className='assistant-message '+(message.role==='user'?'user':'reply');
-  if(message.kind==='rules'||message.kind==='error')item.dataset.status=message.kind;
-  label.textContent=message.role==='user'?'你的想法':message.kind==='rules'?'规则草稿':message.kind==='error'?'生成提示':message.mode==='online'?'AI 编曲助手':'示例助手';
-  body.className='assistant-message-text';
-  assistantRichText(body,message.text);
-  item.append(label,body);log.append(item);
- }
+ const log=assistantElement('assistantMessages');
+ MeldWorkspaceUI.controls.renderAssistantLog(log,arrangementAssistant.messages);
  log.scrollTop=log.scrollHeight;
  if(assistantElement('assistantReadingDialog')?.open)renderAssistantReading();
 }
 function renderAssistantReading(opening=false){
- const source=assistantElement('assistantMessages'),reader=assistantElement('assistantReadingMessages');
+ const reader=assistantElement('assistantReadingMessages');
  const position=reader.scrollTop;
  const follow=reader.scrollHeight-reader.clientHeight-position<24;
- reader.replaceChildren(...Array.from(source.children,item=>item.cloneNode(true)));
+ MeldWorkspaceUI.controls.renderAssistantLog(reader,arrangementAssistant.messages);
  if(opening){
   reader.scrollTop=reader.lastElementChild?.offsetTop || 0;
  }else reader.scrollTop=follow?reader.scrollHeight:position;

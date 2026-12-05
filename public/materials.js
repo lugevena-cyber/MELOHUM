@@ -237,8 +237,4 @@ function setupMaterialLibrary(){
  window.addEventListener('beforeunload',stopMaterialOriginal);refreshMaterialLibrary();syncMaterialCaptureState();
 }
 function cloneArrangementTrackData(track){return MeldMaterialCore.clone(track);}
-function materialAudioTrackSvg(track,duration){
- const clips=track.audioClips||[];if(!clips.length)return '';
- return `<svg class="arrange-clip-wave audio-clip-wave" viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true">${clips.map(clip=>{const x=8+clip.start/duration*984,width=Math.max(2,MeldMaterialCore.clipDuration(clip,arrangement.baseBpm,arrangement.bpm)/duration*984),peaks=clip.peaks||[];return `<rect x="${x}" y="2" width="${width}" height="49" rx="4"/><g>${peaks.map((peak,i)=>`<path d="M${x+(i+.5)*width/Math.max(1,peaks.length)} ${27-peak*20}v${Math.max(1,peak*40)}"/>`).join('')}</g>`;}).join('')}</svg>`;
-}
 function materialTrackLabel(track){const clips=track.audioClips?.length||0;return [track.notes.length?`${track.notes.length} NOTES`:'',clips?`${clips} AUDIO`:''].filter(Boolean).join(' + ')||'EMPTY';}

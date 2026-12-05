@@ -126,8 +126,7 @@ function finishPerformanceKey(token) {
       rec.previewFrame = requestAnimationFrame(() => {
         rec.previewFrame = null;
         if (performanceInput.recording !== rec) return;
-        const lane = els.arrangementLanes.querySelector(`[data-track-id="${CSS.escape(track.id)}"]`);
-        if (lane) lane.innerHTML = arrangementTrackClipHtml(track, arrangement.duration);
+        arrangementTimeline?.updateLane(track);
       });
     }
   }

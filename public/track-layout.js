@@ -179,30 +179,6 @@ function endTrackLayoutDrag(event,cancel=false){
  trackEditing.suppressClick=true;window.setTimeout(()=>{trackEditing.suppressClick=false;},0);renderTrackLayoutState();
 }
 function renderTrackLayoutState(){if(selectedTimelineClip&&!selectedTimelineClip.isConnected)selectTimelineClip(null);trackLayoutHistory.useProject(state.activeProjectId);const undo=document.getElementById('trackLayoutUndo');if(!undo)return;undo.disabled=!trackLayoutHistory.canUndo||layoutLocked();document.getElementById('trackLayoutRedo').disabled=!trackLayoutHistory.canRedo||layoutLocked();document.getElementById('trackLayoutStatus').textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';}
-function arrangementTrackClipHtml(track,duration){
- const regions=timelineRegions(track),trackId=escapeHtml(track.id),name=escapeHtml(track.name);
- const endAt=Math.max(0,...regions.map(region=>region.end))/duration*100;
- const addAt=regions.length?`clamp(2px, calc(${endAt}% + 3px), calc(100% - 24px))`:'calc(100% - 24px)';
- const add=`<button class="track-region-add" type="button" data-region-add="${trackId}" style="left:${addAt}" title="在同轨下一小节添加空片段" aria-label="向 ${name} 添加片段">＋</button>`;
- if(!regions.length)return `<div class="arrange-clip empty"><div class="arrange-clip-heading"><span>${name}</span></div><button class="arrange-fill-track" type="button" data-fill-track="${trackId}">填入当前旋律</button></div>`+add;
- return regions.map((region,index)=>{
-  const handles='<span class="timeline-trim" data-region-edge="start" title="拖动裁剪左边"></span><span class="timeline-trim" data-region-edge="end" title="拖动裁剪右边"></span>';
-  const at=Math.min(region.start/duration*100,99.6),end=Math.min(region.end/duration*100,100);
-  if(region.kind==='empty')return `<div class="arrange-clip timeline-region draft-region" data-track-shift="${trackId}" data-timeline-region="${index}" style="left:${at}%;width:${Math.max(.4,end-at)}%">
-   <button type="button" data-region-edit aria-label="编辑 ${name} 的空片段" title="打开钢琴卷帘">空片段</button>${handles}</div>`;
-  const notes=region.kind==='midi'?region.indices.map(i=>({...track.notes[i],start:track.notes[i].start-region.start})):[];
-  const audio=region.kind==='audio'?track.audioClips[region.index]:null;
-  const audioClips=audio?[{...audio,start:0,peaks:MeldTimelineRegions.visiblePeaks(audio)}]:[];
-  return `<div class="arrange-clip timeline-region${track.muted?' muted':''}" data-track-shift="${trackId}" data-timeline-region="${index}" style="left:${at}%;width:${Math.max(.4,end-at)}%">
-   <div class="arrange-clip-heading"><span>${name}</span><small>${notes.length?`${notes.length} 音符`:'原声'}</small></div>
-   ${trackWaveSvg({notes,audioClips},region.end-region.start)}${handles}
-   <div class="track-region-actions">
-     <button type="button" class="track-shift-grip" title="左右拖动此片段" aria-label="移动片段 ${name}">↔</button>
-     <button type="button" data-region-split title="在播放指针处分割" aria-label="分割片段 ${name}">✂</button>
-   </div>
-  </div>`;
- }).join('')+add;
-}
 function setupTrackLayout(){
  setupAiTrackSelection();
  const rename=document.getElementById('renameArrangementTrackDialog'),name=document.getElementById('renameArrangementTrackInput');

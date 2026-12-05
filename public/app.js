@@ -619,29 +619,11 @@ function getInstrumentPatch(id) {
 }
 
 function renderInstruments() {
-  els.instrumentCards.innerHTML = "";
-  const allInstruments = getAllInstrumentDefinitions();
   updateStudioInstrumentLabel();
-  allInstruments.forEach(instrument => {
-    const card = document.createElement("button");
-    card.className = `instrument-card${instrument.custom ? " custom" : ""}${instrument.id === state.instrument ? " active" : ""}`;
-    card.type = "button";
-    card.dataset.instrument = instrument.id;
-    if (instrument.dx7) card.dataset.dx7 = "true";
-    card.dataset.search = [instrument.name, instrument.en, instrument.desc, instrument.id, instrument.custom ? "我的音色" : ""].join(" ").toLowerCase();
-    card.setAttribute("aria-pressed", String(instrument.id === state.instrument));
-    card.innerHTML = `
-      <span class="card-icon">${instrument.icon}</span>
-      <strong>${escapeHtml(instrument.name)}</strong>
-      <small>${escapeHtml(instrument.desc)}</small><span class="instrument-source-badge">${isSampledInstrument(instrument.baseInstrument||instrument.id)?"真实采样":"合成音色"}</span>
-      <span class="card-bottom">
-        <span class="card-bars"><i></i><i></i><i></i><i></i><i></i></span>
-        <span class="card-check">✓</span>
-      </span>
-    `;
-    card.addEventListener("click", () => selectInstrument(instrument.id, true));
-    els.instrumentCards.appendChild(card);
-  });
+  const items=getAllInstrumentDefinitions().map(instrument=>({
+    ...instrument,sampled:isSampledInstrument(instrument.baseInstrument||instrument.id),
+  }));
+  MeldWorkspaceUI.controls.renderStudioCards(els.instrumentCards,items,state.instrument,id=>selectInstrument(id,true));
   filterStudioInstruments();
 }
 
@@ -2918,9 +2900,9 @@ function projectNoteCount(project) {
   return project.notes?.length || (project.arrangement || []).reduce((sum, track) => sum + (track.notes?.length || 0), 0);
 }
 
-function projectWaveSvg(project) {
+function projectWave(project) {
   const notes = project.notes?.length ? project.notes : (project.arrangement || []).flatMap(track => track.notes || []).sort((a,b) => a.start - b.start);
-  if (!notes.length) return "";
+  if (!notes.length) return;
   const maxTime = Math.max(1, ...notes.map((note) => note.start + note.duration));
   const minMidi = Math.min(...notes.map((note) => note.midi));
   const maxMidi = Math.max(...notes.map((note) => note.midi));
@@ -2939,12 +2921,7 @@ function projectWaveSvg(project) {
   const firstX = xFor(notes[0].start).toFixed(1);
   const lastX = xFor(notes[notes.length - 1].start + notes[notes.length - 1].duration).toFixed(1);
   const area = `${line} L ${lastX} 87 L ${firstX} 87 Z`;
-  return `
-    <svg class="project-wave" viewBox="0 0 250 100" preserveAspectRatio="none" aria-hidden="true">
-      <path class="area" d="${area}" />
-      <path class="line" d="${line}" />
-    </svg>
-  `;
+  return {line,area};
 }
 
 function updateLibraryStats() {
@@ -3052,40 +3029,13 @@ function renderProjects() {
     })
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-  els.projectGrid.innerHTML = filtered
-    .map((project) => {
-      const instrument = getInstrumentDefinition(project.instrument);
-      const instrumentName = project.instrumentName || instrument.name;
-      const keyLabel = project.key ? getKeyLabel(project.key) : "未识别调性";
-      const memo = project.memo?.trim();
-      return `
-        <article class="project-card" data-project-id="${escapeHtml(project.id)}">
-          <div
-            class="project-art"
-            style="--project-accent:${instrument.color};--project-accent-soft:${instrument.color}2b"
-          >
-            ${projectWaveSvg(project)}
-          </div>
-          <div class="project-body">
-            <h3>${escapeHtml(project.title)}</h3>
-            ${memo ? `<p>${escapeHtml(memo)}</p>` : ""}
-            <div class="project-meta-row">
-              <span><i></i>${escapeHtml(instrumentName)} · ${escapeHtml(keyLabel)} · ${Number(project.tempo) || 84} BPM</span>
-              <span>${escapeHtml(formatProjectDate(project.updatedAt))} · ${projectNoteCount(project)} 音符</span>
-            </div>
-          </div>
-          <div class="project-card-actions">
-            <button type="button" data-project-action="preview" aria-pressed="false" title="试听最多 12 秒的已保存音符" ${getProjectPreviewPart(project) ? "" : "disabled"}>试听音符</button>
-            <button class="project-open" type="button" data-project-action="open">继续创作</button>
-            <button type="button" data-project-action="export-midi" ${projectNoteCount(project)?'':'disabled'}>导出 MIDI</button>
-            <button type="button" data-project-action="rename">重命名</button>
-            <button type="button" data-project-action="duplicate">复制</button>
-            <button class="project-delete" type="button" data-project-action="delete">删除</button>
-          </div>
-        </article>
-      `;
-    })
-    .join("");
+  MeldWorkspaceUI.controls.renderWorks(els.projectGrid,filtered.map(project=>{
+    const instrument=getInstrumentDefinition(project.instrument);
+    return {id:project.id,title:project.title,memo:project.memo?.trim(),color:instrument.color,
+      instrumentName:project.instrumentName||instrument.name,keyLabel:project.key?getKeyLabel(project.key):"未识别调性",
+      tempo:Number(project.tempo)||84,date:formatProjectDate(project.updatedAt),noteCount:projectNoteCount(project),
+      canPreview:Boolean(getProjectPreviewPart(project)),wave:projectWave(project)};
+  }));
 
   els.projectEmpty.hidden = filtered.length > 0;
   const filteredOut=projects.length>0&&!filtered.length;
@@ -3801,25 +3751,7 @@ function renderLabInstruments() {
   );
   document.getElementById("labInstrumentCount").textContent = instruments.length
     ? `${instruments.length} 个音色` : "没有匹配的音色";
-  els.labInstrumentList.innerHTML = instruments.map(instrument => `
-    <button
-      class="lab-instrument-button${instrument.id === labState.instrument ? " active" : ""}"
-      type="button"
-      aria-pressed="${instrument.id === labState.instrument}"
-      data-lab-instrument="${instrument.id}"
-    >
-      <span class="rail-icon">${instrument.icon}</span>
-      <span>
-        <strong>${escapeHtml(instrument.name)}</strong>
-        <small>${escapeHtml(instrument.en)}</small>
-      </span>
-    </button>
-  `).join("");
-  els.labInstrumentList.querySelectorAll("[data-lab-instrument]").forEach((button) => {
-    button.addEventListener("click", () => {
-      loadLabInstrument(button.dataset.labInstrument);
-    });
-  });
+  MeldWorkspaceUI.controls.renderLabCards(els.labInstrumentList,instruments,labState.instrument,loadLabInstrument);
 }
 
 function useLibraryInstrument(id, destination) {
@@ -3898,7 +3830,12 @@ function renderLabKeyboard() {
   range.value=String(Math.floor(base/12)-1);
   range.disabled=tonic.disabled=mode.disabled=Boolean(pads);
   document.getElementById('labChordGuide').hidden=Boolean(pads);
-  if(pads){els.labKeyboard.style.paddingInline='';els.labKeyboard.innerHTML=pads.map(pad=>`<button type="button" class="drum-pad" data-midi="${pad.midi}">${escapeHtml(pad.name)}<small>${pad.key}</small></button>`).join('');els.labKeyboard.querySelectorAll('[data-midi]').forEach(key=>key.addEventListener('pointerdown',event=>{event.preventDefault();triggerLabNote(Number(key.dataset.midi),false);}));return;}
+  const play=midi=>triggerLabNote(midi,false);
+  if(pads){
+    els.labKeyboard.style.paddingInline='';
+    MeldWorkspaceUI.controls.renderLabKeys(els.labKeyboard,pads.map(pad=>({midi:pad.midi,name:pad.name,shortcut:pad.key})),true,play);
+    return;
+  }
   const black=midi=>[1,3,6,8,10].includes(midi%12);
   const notes=Array.from({length:13},(_,i)=>base+i),whites=notes.filter(midi=>!black(midi));
   const inset=black(base)?4:0;
@@ -3907,49 +3844,31 @@ function renderLabKeyboard() {
   document.getElementById('labChordName').textContent=shape?keyName(base).replace(/\d+$/,'')+shape[0]:'';
   document.getElementById('labChordPlay').disabled=!shape;
   els.labKeyboard.style.paddingInline=`${inset}%`;
-  els.labKeyboard.innerHTML=notes.map(midi=>{
-    const isBlack=black(midi),position=inset+(100-2*inset)*whites.filter(white=>white<midi).length/whites.length;
+  const keys=notes.map(midi=>{
     const {note,chord,symbol}=MeldPianoRollCore.harmonyAt(harmony,midi);
-    return `<button class="piano-key ${isBlack?'black':'white'}${chordNotes.includes(midi)?' chord-tone':''}" type="button" data-midi="${midi}" ${isBlack?`style="left:${position}%"`:''}
-      aria-label="${note}${chord?' · '+chord:''}" title="${chord||note}"><span class="piano-key-caption"><span>${note}</span>${symbol?`<b class="piano-chord-label">${symbol}</b>`:''}<small>${shortcuts[midi]}</small></span></button>`;
-  }).join('');
-  els.labKeyboard.querySelectorAll("[data-midi]").forEach((key) => {
-    key.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      triggerLabNote(Number(key.dataset.midi),false);
-    });
+    return {midi,name:note,chord,symbol,black:black(midi),shortcut:shortcuts[midi],
+      left:inset+(100-2*inset)*whites.filter(white=>white<midi).length/whites.length,inChord:chordNotes.includes(midi)};
   });
+  MeldWorkspaceUI.controls.renderLabKeys(els.labKeyboard,keys,false,play);
 }
 
 function renderLabPresets() {
-  els.labPresetGrid.innerHTML = LAB_PRESETS.map((preset) => {
-    const active = preset.name === labState.presetName && preset.instrument === labState.instrument;
-    return `
-      <button
-        class="lab-preset-card${active ? " active" : ""}"
-        type="button"
-        data-lab-preset="${preset.id}"
-        aria-pressed="${active}"
-      >
-        <strong>${preset.name}</strong>
-        <small>${preset.short}</small>
-      </button>
-    `;
-  }).join("");
-  els.labPresetGrid.querySelectorAll("[data-lab-preset]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const preset = LAB_PRESETS.find((item) => item.id === button.dataset.labPreset);
-      stopLabPlayback();
-      labState.instrument = preset.instrument;
-      labState.params = { ...preset.params };
-      labState.presetName = preset.name;
-      labState.presetMeta = preset.meta;
-      renderLabKeyboard();
-      syncLabControls();
-      saveLabSettings();
-      els.labStatusText.textContent = `已载入预设「${preset.name}」`;
-      triggerLabNote(60, 0.7);
-    });
+  const items=LAB_PRESETS.map(({id,name,short,instrument})=>({
+    id,name,short,active:name===labState.presetName&&instrument===labState.instrument,
+  }));
+  MeldWorkspaceUI.controls.renderLabPresetCards(els.labPresetGrid,items,id=>{
+    const preset=LAB_PRESETS.find(item=>item.id===id);
+    if(!preset)return;
+    stopLabPlayback();
+    labState.instrument=preset.instrument;
+    labState.params={...preset.params};
+    labState.presetName=preset.name;
+    labState.presetMeta=preset.meta;
+    renderLabKeyboard();
+    syncLabControls();
+    saveLabSettings();
+    els.labStatusText.textContent='已载入预设「'+preset.name+'」';
+    triggerLabNote(60,0.7);
   });
 }
 
@@ -4436,31 +4355,6 @@ function calculateArrangementDuration() {
   return arrangement.duration;
 }
 
-function trackWaveSvg(track, duration) {
-  const audioWave = materialAudioTrackSvg(track, duration);
-  if (!track.notes.length) return audioWave;
-  const stride = Math.max(1, Math.ceil(track.notes.length / 400));
-  const previewNotes = track.notes.filter((_, index) => index % stride === 0 || index === track.notes.length - 1);
-  const minMidi = Math.min(38, ...previewNotes.map(note => note.midi));
-  const maxMidi = Math.max(50, ...previewNotes.map(note => note.midi + 3));
-  const spread = Math.max(8, maxMidi - minMidi);
-  const x = (time) => 8 + (time / duration) * 984;
-  const y = (midi) => 47 - ((midi - minMidi) / spread) * 34;
-  const path = previewNotes
-    .map((note) => {
-      const x1 = x(note.start);
-      const x2 = x(note.start + note.duration);
-      const noteY = y(note.midi);
-      return `M ${x1.toFixed(1)} ${noteY.toFixed(1)} H ${Math.max(x1 + 2, x2).toFixed(1)}`;
-    })
-    .join(" ");
-  return `
-    <svg class="arrange-clip-wave" viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true">
-      <path d="${path}" vector-effect="non-scaling-stroke" />
-    </svg>
-  ` + audioWave;
-}
-
 function buildHarmonyNotes(sourceNotes) {
   const intervalByPitchClass = [3, 3, 4, 3, 4, 3, 4, 3, 3, 4, 3, 4];
   return sourceNotes.map((note) => ({
@@ -4515,17 +4409,19 @@ function autoArrangeTracks() {
   showToast("已生成主旋律、和声与低音三个声部");
 }
 
-function renderArrangementRuler(duration, tempoScale) {
+let arrangementTimeline;
+
+function arrangementRulerTicks(duration, tempoScale) {
   const measure = 240 / arrangement.baseBpm;
   const measures = Math.ceil(duration / measure);
   const stride = Math.max(1, Math.ceil(measures / 8));
   const rulerStep = measure * stride / duration * 100;
   els.arrangementRuler.parentElement.style.setProperty("--studio-timeline-step", `${rulerStep}%`);
-  els.arrangementRuler.innerHTML = Array.from({ length: Math.ceil(measures / stride) }, (_, index) => {
+  return Array.from({ length: Math.ceil(measures / stride) }, (_, index) => {
     const time = index * stride * measure;
     const position = index * rulerStep;
-    return `<span${position >= 87 ? ' class="ruler-trailing"' : ""} style="left:${position}%"><b>${index * stride + 1}</b><small>${formatTime(time * tempoScale, true)}</small></span>`;
-  }).join("");
+    return {position,measure:index*stride+1,time:formatTime(time*tempoScale,true)};
+  });
 }
 
 function renderArrangement() {
@@ -4541,45 +4437,14 @@ function renderArrangement() {
   els.arrangementLength.textContent = formatTime(duration * tempoScale);
   els.arrangementTempoInput.value = String(arrangement.bpm);
   els.arrangementEmpty.hidden = arrangement.tracks.length > 0;
-  renderArrangementRuler(duration, tempoScale);
-  els.arrangementTrackHeaders.innerHTML = arrangement.tracks
-    .map(
-      (track, index) => `
-        <div class="arrange-track-header" data-track-id="${escapeHtml(track.id)}" style="--track-color:${track.color}">
-          <button class="arrange-track-number track-order-grip" type="button" data-track-drag="${escapeHtml(track.id)}" aria-label="上下拖动排序 ${escapeHtml(track.name)}" title="拖动排序；方向键上下移动">⇅<small>${String(index + 1).padStart(2, "0")}</small></button>
-          <button class="arrange-track-icon" type="button" data-track-timbre="${escapeHtml(track.id)}" aria-haspopup="dialog" aria-label="更换 ${escapeHtml(track.name)} 音色" title="更换音色 · ${escapeHtml(getInstrumentDefinition(track.instrument).name)}">${getInstrumentDefinition(track.instrument).icon}</button>
-          <button class="arrange-track-copy" type="button" data-select-track aria-pressed="false">
-            <strong>${escapeHtml(track.name)}</strong>
-            <small>${escapeHtml(track.audioClips?.length && !track.notes.length ? "原声录音" : track.instrumentName || getInstrumentDefinition(track.instrument).name)}</small>
-          </button>
-          <input class="arrange-track-color" type="color" value="${/^#[0-9a-f]{6}$/i.test(track.color) ? track.color : "#9b8cff"}" data-track-color="${escapeHtml(track.id)}" aria-label="更换 ${escapeHtml(track.name)} 轨道颜色" title="更换轨道颜色" />
-          <div class="arrange-track-buttons">
-            <button type="button" data-track-edit="${escapeHtml(track.id)}">编辑</button>
-            <button type="button" data-track-rename="${escapeHtml(track.id)}" title="重命名音轨" aria-label="重命名 ${escapeHtml(track.name)}">✎</button>
-            <button type="button" data-track-arm="${escapeHtml(track.id)}" aria-label="选择录制 ${escapeHtml(track.name)}" aria-pressed="${track.id === performanceInput.trackId}">R</button>
-            <button type="button" data-track-mute="${escapeHtml(track.id)}" class="${track.muted ? "active" : ""}" aria-label="静音 ${escapeHtml(track.name)}">M</button>
-            <button type="button" data-track-solo="${escapeHtml(track.id)}" class="${track.solo ? "active" : ""}" aria-label="独奏试听 ${escapeHtml(track.name)}" aria-pressed="${track.solo}" title="独奏试听 · 同时只听一轨">S</button>
-            <button type="button" data-track-fx="${escapeHtml(track.id)}" aria-label="调整 ${escapeHtml(track.name)}通道效果">FX</button>
-            <button type="button" data-track-delete="${escapeHtml(track.id)}" aria-label="删除 ${escapeHtml(track.name)}">×</button>
-          </div>
-          <label class="arrange-volume">
-            <span>音量</span>
-            <input type="range" min="0" max="100" value="${track.volume}" data-track-volume="${escapeHtml(track.id)}" aria-label="${escapeHtml(track.name)}音量" />
-          </label>
-        </div>
-      `
-    )
-    .join("");
-
-  els.arrangementLanes.innerHTML = arrangement.tracks
-    .map(
-      (track) => `
-        <div class="arrange-lane" data-track-id="${escapeHtml(track.id)}" style="--track-color:${track.color}">
-          ${arrangementTrackClipHtml(track, duration)}
-        </div>
-      `
-    )
-    .join("");
+  arrangementTimeline ??= MeldWorkspaceUI.mountTimeline(
+    els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,
+  );
+  arrangementTimeline.render(
+    arrangement.tracks.map(track=>({track,instrument:getInstrumentDefinition(track.instrument)})),
+    {duration,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm},performanceInput.trackId,
+    selectedArrangementTrack()?.id,arrangementRulerTicks(duration,tempoScale),
+  );
   updateArrangementPlayhead(arrangement.playhead);
   renderTrackLayoutState();
   renderPerformancePanel();

@@ -1,4 +1,5 @@
-import {clamp,key,inScale,snapPitch,label,moveNote,isMidi,names,harmonyData,harmonyAt,renderHarmonyReference} from './piano-roll-core';
+import { mountRollView } from './piano-roll-view';
+import {clamp,key,inScale,snapPitch,label,moveNote,isMidi,harmonyData,renderHarmonyReference} from './piano-roll-core';
 import {copyRollNotes, createPianoRollHistory, replaceRollNotes} from './piano-roll-history';
 import type {KeyInput, NoteGeometry, PianoRollNote} from './piano-roll-core';
 
@@ -37,8 +38,6 @@ export type PianoRollOptions = {
 
 const drumCategories: Readonly<Record<number, string | undefined>> = {36:'kick',38:'snare',42:'hat'};
 
-const entities: Readonly<Record<string, string>> = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
-const esc=(value: unknown)=>String(value).replace(/[&<>"']/g, character=>entities[character]);
 let rollCount=0;
 export function mount(host: HTMLElement,initial: PianoRollOptions){
  let opts=initial, owner=opts.owner, model=opts.getNotes(), selected=-1;
@@ -50,27 +49,8 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  let tool: Tool = 'move';
  let playhead=NaN;
  const directTonic=Boolean(opts.directTonic);
- const tonicControl=`<label>主音<select data-roll-tonic>${names.map((n,i)=>`<option value="${i}">${n}</option>`).join('')}</select></label>`;
  host.classList.add('editable-piano-roll');
- host.innerHTML=`<div class="roll-toolbar">
-  <strong data-roll-title></strong><div class="roll-tools" role="group" aria-label="编辑工具">
-  <button type="button" data-roll-tool="move" aria-pressed="true">移动</button>
-  <button type="button" data-roll-tool="draw" aria-pressed="false">画音符</button>
-  <button type="button" data-roll-tool="pan" aria-pressed="false">浏览</button>
-  <button type="button" data-roll-delete>删除</button><button type="button" data-roll-undo>撤销</button><button type="button" data-roll-redo>重做</button></div>
-  ${directTonic?tonicControl:''}
-  <details><summary>音阶与吸附</summary><div class="roll-scale">${directTonic?'':tonicControl}
-  <label>调式<select data-roll-mode><option value="major">自然大调</option><option value="minor">自然小调</option><option value="dorian">多利亚</option><option value="chromatic">半音阶（自由音高）</option></select></label>
-  <button type="button" data-roll-fit-scale>将本轨音符吸附到音阶</button>
-  <label class="inline-check"><input type="checkbox" data-roll-grid>1/16 音符吸附</label></div></details></div>
-  <div class="roll-window"><button type="button" data-roll-prev>上一段</button><button type="button" data-roll-next>下一段</button>
-  <label>起点（秒）<input type="number" min="0" step="0.01" value="0" data-roll-from></label>
-  <label>显示范围<select data-roll-span><option value="1">1 秒</option><option value="2">2 秒</option><option value="4" selected>4 秒</option><option value="8">8 秒</option><option value="16">16 秒</option><option value="32">32 秒</option><option value="64">64 秒</option></select></label></div>
-  ${directTonic?'':'<output class="harmony-reference" data-roll-harmony></output>'}
-  <div class="roll-ruler" aria-hidden="true"></div><div class="roll-grid" tabindex="0" aria-label="音高滚动区域"><svg class="editable-roll-canvas" tabindex="0" role="group" aria-label="可编辑钢琴卷帘"></svg></div>
-  <output class="roll-status" aria-live="polite"></output>
-  <div class="roll-inspector" hidden><label>音高<select data-roll-pitch></select></label><label>起点（秒）<input data-roll-start type="number" min="0" step=".01"></label>
-  <label>时长（秒）<input data-roll-duration type="number" min=".01" step=".01"></label><label data-roll-slide-label>滑音目标<select data-roll-slide></select></label></div>`;
+ const view=mountRollView(host,directTonic);
  function find<T extends Element = HTMLElement>(selector: string) {
   const result = host.querySelector<T>(selector);
   if (!result) throw new Error('Missing piano-roll control: ' + selector);
@@ -96,41 +76,24 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   const low=rows[rows.length-1],high=rows[0],top=14,left=lanes?86:harmony?118:opts.auditionPitch?74:45,h=rows.length*rowHeight+36,w=widthPx,width=w-left-12;
   const height=(rows.length-1)*rowHeight,x=(t: number)=>left+(t-r.from)/r.duration*width,y=(n: number)=>top+(lanes?rows.indexOf(n):high-n)*rowHeight;
   geometry={low,high,width,height,duration:r.duration,w,h,left,top,x,y};
-  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);svg.style.height=h+'px';find('[data-roll-title]').textContent=opts.title||'音符编辑';
+  const note=model[selected];
+  view.render({
+   clipId,from:r.from,duration:r.duration,rows,rowHeight,drumRows:Boolean(lanes),
+   audition:Boolean(opts.auditionPitch),scale,laneNames:opts.laneNames,left,width,w,h,x,y,notes:shown,selected,
+  },!drag&&note?{
+   pitches:rows.map(midi=>({midi,name:opts.laneNames?.[midi]||label(midi)})),
+   selectedMidi:note.midi,drumRows:Boolean(lanes),
+  }:undefined);
+  find('[data-roll-title]').textContent=opts.title||'音符编辑';
   for(const el of [tonic,mode])el.closest('label')!.hidden=Boolean(lanes);
   tonic.value=String(scale.tonic);mode.value=scale.mode;
   if(!directTonic)renderHarmonyReference(find('[data-roll-harmony]'),lanes?{mode:'chromatic'}:scale);
   const fit=find<HTMLButtonElement>('[data-roll-fit-scale]');
   fit.hidden=Boolean(lanes);fit.disabled=locked()||!model.length||scale.mode==='chromatic';
   find('.roll-window').hidden=Boolean(opts.getWindow);if(document.activeElement!==from)from.value=String(windowStart);
-  let content=`<defs><clipPath id="${clipId}"><rect x="${left}" y="0" width="${width}" height="${h-22}"/></clipPath></defs>`;
-  for(const midi of rows){
-   const yy=y(midi),valid=lanes||inScale(midi,scale),black=!lanes&&[1,3,6,8,10].includes(midi%12);
-   const keyInfo=harmonyAt(harmony,midi);
-   const name=esc(opts.laneNames?.[midi]||keyInfo.note);
-   const chord=keyInfo.chord;
-   const chordText=chord?`<text class="roll-key-harmony" x="5" y="${yy+4}" font-size="9">${esc(chord)}</text>`:'';
-   content+=`<rect x="${left}" y="${yy-12}" width="${width}" height="${rowHeight}" fill="${valid?'#21332d':'#182622'}"/><path d="M${left} ${yy-12}H${left+width}" stroke="#afc5b6" opacity="${midi%12===0?.34:.12}"/>`;
-   if(opts.auditionPitch){
-    const keyWidth=black?Math.round(left*(harmony ? .88 : .69)):left-1;
-    content+=`<g class="roll-audition-key${black?' black':''}${lanes?' drum':''}" data-roll-key="${midi}"><title>试听 ${name}${chord?' · '+esc(chord):''}</title><rect class="roll-key-base" x="0" y="${yy-12}" width="${left-1}" height="${rowHeight-1}"/><rect class="roll-key-face" x="0" y="${yy-12}" width="${keyWidth}" height="${rowHeight-1}" rx="${black?3:0}"/><text x="${keyWidth-6}" y="${yy+4}" text-anchor="end" font-size="12">${name}</text>${chordText}</g>`;
-   }else{
-    content+=`<g data-roll-pitch-label="${midi}" fill="${black?'#d8e9dc':'#13251c'}"><rect x="0" y="${yy-12}" width="${left-1}" height="${rowHeight-1}" fill="${black?'#30433c':'#bfd0c2'}"/><text x="${left-5}" y="${yy+4}" text-anchor="end" font-size="12">${name}</text>${chordText}</g>`;
-   }
-  }
-  const divisions=width<440?4:8,ruler=find('.roll-ruler');
-  ruler.style.paddingLeft=left+'px';ruler.style.paddingRight=(ruler.clientWidth-w+12)+'px';
-  ruler.innerHTML=Array.from({length:divisions+1},(_,i)=>`<span>${(r.from+r.duration*i/divisions).toFixed(2)}s</span>`).join('');
-  for(let i=0;i<=divisions;i++){const at=r.from+r.duration*i/divisions,xx=x(at);content+=`<path d="M${xx} 0V${h-22}" stroke="#b9cfbf" opacity=".22"/>`;}
-  content+=`<g clip-path="url(#${clipId})">`;
-  shown.sort((a,b)=>Number(a.i===selected)-Number(b.i===selected));
-  for(const {n,i} of shown){
-   const xx=x(Math.max(r.from,n.start)),end=x(Math.min(r.from+r.duration,n.start+n.duration)),yy=y(n.midi),chosen=i===selected;
-   const noteWidth=Math.max(10,end-xx),target=n.slideMidi;
-   const slideLine=!lanes&&isMidi(target)&&target!==n.midi?`<path d="M${x(n.start)} ${yy}L${x(n.start+n.duration)} ${y(target)}" stroke="#ffbf9b" stroke-width="2" pointer-events="none"/>`:'';
-   content+=`<g data-roll-index="${i}" aria-label="${esc(label(n.midi))} ${n.start.toFixed(3)} 秒"><rect x="${xx}" y="${yy-9}" width="${noteWidth}" height="18" rx="4" fill="${chosen?'#d5f596':'#77b69c'}"${chosen?' stroke="#fff0bd" stroke-width="2"':''}/>${slideLine}${noteWidth>=40?`<text x="${xx+5}" y="${yy+4}" fill="#12251c" font-size="12" pointer-events="none">${esc(label(n.midi))}</text>`:''}${chosen&&n.start+n.duration<=r.from+r.duration?`<rect data-roll-resize="${i}" x="${xx+noteWidth-6}" y="${yy-10}" width="12" height="20" rx="3" fill="#ffe2af"/>`:''}</g>`;
-  }
-  content+=`</g><path data-roll-cursor d="M${left} 0V${h-22}" stroke="#ffac87" stroke-width="2" visibility="hidden" pointer-events="none"/>`;svg.innerHTML=content;
+  const ruler=find('.roll-ruler');
+  ruler.style.paddingLeft=left+'px';
+  ruler.style.paddingRight=(ruler.clientWidth-w+12)+'px';
   setPlayhead(playhead);
   const signature=owner+':'+r.from+':'+r.duration;
   if(!drag&&signature!==viewportWindow&&scroller.clientHeight){
@@ -138,15 +101,15 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
    const pitches=shown.map(({n})=>n.midi).sort((a,b)=>a-b),center=model[selected]?.midi??pitches[Math.floor(pitches.length/2)]??60;
    scroller.scrollTop=lanes?0:Math.max(0,y(center)-scroller.clientHeight/2);
   }
-  const note=model[selected];if(!drag){
+  if(!drag){
    status.textContent=note?`${lanes?(opts.laneNames?.[note.midi]||label(note.midi)):label(note.midi)} · ${note.start.toFixed(3)} 秒 · 时长 ${note.duration.toFixed(3)} 秒`:`${shown.length} 个可见音符 · 拖动音符移动，选中后拖右端改时长。浏览模式可滑动音高网格。`;
    find('.roll-inspector').hidden=!note;
    if(note){
-    const options=(list: readonly number[],names?: PianoRollOptions['laneNames'])=>list.map(m=>`<option value="${m}">${esc(names?.[m]||label(m))}</option>`).join('');
-    pitch.innerHTML=options(rows,opts.laneNames);pitch.value=String(note.midi);
-    startField.value=String(Number(note.start.toFixed(3)));durationField.value=String(Number(note.duration.toFixed(3)));
+    pitch.value=String(note.midi);
+    if(document.activeElement!==startField)startField.value=String(Number(note.start.toFixed(3)));
+    if(document.activeElement!==durationField)durationField.value=String(Number(note.duration.toFixed(3)));
     find('[data-roll-slide-label]').hidden=Boolean(lanes||opts.disableSlide);
-    if(!lanes){slide.innerHTML='<option value="">无滑音</option>'+options(rows.filter(m=>m!==note.midi));slide.value=note.slideMidi===note.midi?'':String(note.slideMidi??'');}
+    if(!lanes)slide.value=note.slideMidi===note.midi?'':String(note.slideMidi??'');
    }
   }
   find<HTMLButtonElement>('[data-roll-delete]').disabled=selected<0||locked();find<HTMLButtonElement>('[data-roll-undo]').disabled=!history.canUndo||locked();find<HTMLButtonElement>('[data-roll-redo]').disabled=!history.canRedo||locked();for(const el of host.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,[data-roll-tool]'))el.disabled=locked();
@@ -226,6 +189,6 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   windowLength=[...spanControl.options].map(option=>Number(option.value)).find(span=>span>=duration)||4;
   find('[data-roll-tool="draw"]').click();
   render();
- },destroy(){finish(true);resize.disconnect();window.removeEventListener('blur',blur);host.replaceChildren();}};
+ },destroy(){finish(true);resize.disconnect();window.removeEventListener('blur',blur);view.destroy();}};
 
 }

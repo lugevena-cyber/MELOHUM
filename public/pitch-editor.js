@@ -10,7 +10,7 @@ function syncPitchEditorSource() {
   melodyEditor.source=state.notes; melodyEditor.selected=-1; melodyEditor.drag=null;
   melodyEditor.history=[]; melodyEditor.redo=[]; melodyEditor.bodies=[]; melodyEditor.handles=[]; melodyEditor.ends=[];
   melodyEditor.viewport=null; melodyEditor.rebuild=true; melodyEditor.blank=Boolean(state.rhythmHits?.length); melodyEditor.fieldDraft=null;
-  editorElement('noteHandles').replaceChildren();
+  MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),0);
 }
 function pitchEditingAvailable() { return state.view==='pitch' && !state.isRecording && !state.isAnalyzing; }
 function editorSnapshot() { return {key:state.key,notes:state.notes.map(note=>({...note})),duration:state.duration,selected:melodyEditor.selected,edited:state.notesEdited,rhythmHits:(state.rhythmHits||[]).map(h=>({...h}))}; }
@@ -48,16 +48,10 @@ function renderPitchHandles(geometry) {
   layer.hidden=!available; editorElement('pitchEditor').hidden=!available;
   if(!available)return;
   if(melodyEditor.rebuild || melodyEditor.handles.length!==state.notes.length) {
-    layer.replaceChildren(); melodyEditor.bodies=[]; melodyEditor.handles=[]; melodyEditor.ends=[];
-    state.notes.forEach((note,index)=>{
-      const body=document.createElement('button'); body.type='button'; body.className='note-body-handle'; body.dataset.noteIndex=String(index); body.dataset.editAction='move';
-      const handle=document.createElement('button'); handle.type='button'; handle.className='note-pitch-handle';
-      handle.dataset.noteIndex=String(index); handle.dataset.editAction='pitch';
-      handle.innerHTML='<span class="pitch-handle-stem" aria-hidden="true"></span><span class="pitch-handle-dot" aria-hidden="true">↕</span>';
-      const end=document.createElement('button'); end.type='button'; end.className='note-length-handle';
-      end.dataset.noteIndex=String(index); end.dataset.editAction='resize'; end.textContent='↔';
-      layer.append(body,handle,end); melodyEditor.bodies.push(body); melodyEditor.handles.push(handle); melodyEditor.ends.push(end);
-    });
+    MeldWorkspaceUI.controls.renderPitchNodes(layer,state.notes.length);
+    melodyEditor.bodies=[...layer.querySelectorAll('[data-edit-action="move"]')];
+    melodyEditor.handles=[...layer.querySelectorAll('[data-edit-action="pitch"]')];
+    melodyEditor.ends=[...layer.querySelectorAll('[data-edit-action="resize"]')];
     melodyEditor.rebuild=false;
   }
   const {timeToX,midiToY,visibleDuration}=geometry;

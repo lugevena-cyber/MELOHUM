@@ -341,34 +341,17 @@
     const keys = [];
     let white = 0;
     const chords = MeldScoreWriter.chordsFor(writtenKey());
-    keyboardKeys.clear();
-    for (let midi = keyboardLow; midi < keyboardLow+36; midi++) {
-      const pitch = MeldScoreWriter.pitch(midi);
-      const sharp = pitch.includes('#');
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.midi = midi;
-      const shortcut = Object.keys(shortcuts).find(code=>shortcuts[code]===midi-keyboardLow-12);
-      if (shortcut) {
-        button.dataset.shortcut = shortcut.slice(3);
-        button.setAttribute('aria-keyshortcuts',shortcut.slice(3));
-      }
-      button.ariaLabel = pitch;
-      button.title = pitch;
-      button.className = sharp ? 'score-black-key' : 'score-white-key';
-      if (sharp) button.style.left = (white/21*100)+'%';
-      else white++;
-      const chord = chords.get(midi%12);
-      if (chord || pitch.startsWith('C') && !sharp) {
-        const caption = document.createElement('span');
-        caption.textContent = pitch.startsWith('C') && !sharp ? [pitch,chord].filter(Boolean).join(' · ') : chord;
-        button.title = [pitch,chord].filter(Boolean).join(' · ');
-        button.append(caption);
-      }
-      keys.push(button);
-      keyboardKeys.set(midi,button);
+    for (let midi=keyboardLow; midi<keyboardLow+36; midi++) {
+      const pitch=MeldScoreWriter.pitch(midi),sharp=pitch.includes('#'),left=sharp?white/21*100:undefined;
+      if(!sharp)white++;
+      const shortcut=Object.keys(shortcuts).find(code=>shortcuts[code]===midi-keyboardLow-12)?.slice(3);
+      const chord=chords.get(midi%12);
+      const caption=pitch.startsWith('C')&&!sharp?[pitch,chord].filter(Boolean).join(' · '):chord;
+      keys.push({midi,pitch,sharp,left,shortcut,caption,title:caption?[pitch,chord].filter(Boolean).join(' · '):pitch});
     }
-    keyboard.replaceChildren(...keys);
+    MeldWorkspaceUI.controls.renderScoreKeys(keyboard,keys);
+    keyboardKeys.clear();
+    for(const button of keyboard.querySelectorAll('[data-midi]'))keyboardKeys.set(Number(button.dataset.midi),button);
     el('scoreKeyboardRange').textContent = MeldScoreWriter.pitch(keyboardLow)+'–'+MeldScoreWriter.pitch(keyboardLow+35);
     el('scoreKeyboardLower').disabled = keyboardLow <= 12;
     el('scoreKeyboardRaise').disabled = keyboardLow >= 84;
