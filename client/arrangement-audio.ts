@@ -81,3 +81,99 @@ export function startScheduler<N extends Note, C extends Timed, T extends Track<
   schedule();
   return window.setInterval(schedule, 25);
 }
+
+type PlaybackTrack<C> = Track<Note, C> & { id: string; solo?: boolean; muted?: boolean };
+type Loop = { start: number; end: number; trackIds?: readonly string[] | null };
+
+export function planPlayback<C extends Timed, T extends PlaybackTrack<C>>(options: {
+  tracks: T[];
+  selected: T | undefined | null;
+  loop: Loop | null;
+  auditionIds: ReadonlySet<string> | null;
+  auditionEnd?: number;
+  duration: number;
+  offset: number;
+  clipDuration: (clip: C) => number;
+  hasContent: (track: T) => boolean;
+}) {
+  const {auditionIds, loop, offset, hasContent, clipDuration} = options;
+  const end = options.auditionEnd ?? loop?.end ?? options.duration;
+  const selected = loop && !loop.trackIds ? options.selected : null;
+  const selectedIds = loop?.trackIds ? new Set(loop.trackIds) : null;
+  const hasSolo = options.tracks.some(track => track.solo);
+  const tracks = options.tracks.filter(track => {
+    if (auditionIds) {
+      return auditionIds.has(track.id) && (
+        track.notes.some(note => note.start < end && note.start + note.duration > offset) ||
+        (track.audioClips ?? []).some(clip => clip.start < end && clip.start + clipDuration(clip) > offset)
+      );
+    }
+    return !track.muted && (selectedIds ? selectedIds.has(track.id) :
+      selected ? track === selected : !hasSolo || track.solo) && hasContent(track);
+  });
+  return {tracks, end, selected, selectedIds};
+}
+
+export function playbackOffset(offset: number, duration: number, loop: Loop | null) {
+  const position = Math.max(0, Math.min(duration - .01, offset));
+  return loop && (position < loop.start || position >= loop.end) ? loop.start : position;
+}
+
+export function followPlayback(options: {
+  now: () => number;
+  startAt: number;
+  offset: number;
+  scale: number;
+  end: number;
+  loopStart?: number;
+  isPlaying: () => boolean;
+  seek: (position: number) => void;
+  stop: () => void;
+  setFrame: (handle: number) => void;
+}) {
+  const {startAt, offset, scale, end, loopStart} = options;
+  const loopLength = loopStart === undefined ? 0 : end - loopStart;
+  const looping = loopLength > 0;
+  function finish() {
+    if (options.isPlaying()) options.stop();
+  }
+  function tick() {
+    if (!options.isPlaying()) return;
+    const position = arrangementPosition(options.now(), startAt, offset, scale);
+    const playhead = looping && loopStart !== undefined && position >= end
+      ? loopStart + (position - end) % loopLength : Math.min(position, end);
+    options.seek(playhead);
+    if (looping || position < end) options.setFrame(window.requestAnimationFrame(tick));
+    else finish();
+  }
+  options.setFrame(window.requestAnimationFrame(tick));
+  return looping ? undefined : window.setTimeout(finish, (end - offset) * scale * 1000 + 480);
+}
+
+export function scheduleRecordedClip(options: {
+  context: BaseAudioContext;
+  buffer?: AudioBuffer;
+  source: { offset: number; duration: number; from: number } | null;
+  when: number;
+  end: number;
+  scale: number;
+  destination: () => AudioNode;
+}) {
+  const {context, buffer, source: range, when, end, scale} = options;
+  if (!buffer || !range) return;
+  const duration = Math.min(range.duration, buffer.duration - range.offset, (end - range.from) * scale);
+  if (duration <= 0) return;
+  const source: AudioBufferSourceNode & { meldEnded?: boolean } = context.createBufferSource();
+  const level = context.createGain();
+  source.buffer = buffer;
+  source.connect(level);
+  level.connect(options.destination());
+  source.onended = () => {
+    source.meldEnded = true;
+    source.disconnect();
+    level.disconnect();
+  };
+  source.start(when, range.offset, duration);
+  source.stop(when + duration + .02);
+  return source;
+}

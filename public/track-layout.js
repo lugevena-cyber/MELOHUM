@@ -1,4 +1,5 @@
-const trackEditing={drag:null,history:[],redo:[],suppressClick:false,projectId:undefined};
+const trackEditing={drag:null,suppressClick:false};
+const trackLayoutHistory=MeldArrangementEdit.createHistory();
 let arrangementTrackSelection=null;
 
 function selectedArrangementTrack(){
@@ -30,22 +31,18 @@ function selectArrangementTrack(id,{restartLoop=true}={}){
   playArrangement(arrangement.playhead);
  }
 }
-function trackContentStart(track){const times=[...(track.notes||[]).map(n=>n.start),...(track.audioClips||[]).map(c=>c.start)];return times.length?Math.min(...times):0;}
-function trackContentSnapshot(track){return {notes:(track.notes||[]).map(n=>({...n})),audioClips:(track.audioClips||[]).map(c=>({...c,peaks:[...(c.peaks||[])]})),midiDrafts:(track.midiDrafts||[]).map(draft=>({...draft}))};}
+const {contentStart:trackContentStart,snapshot:trackContentSnapshot,shiftContent:shiftedTrackContent}=MeldArrangementEdit;
 function layoutLocked(){return Boolean(performanceInput.recording||performanceInput.preparing);}
-function recordTrackLayout(action){if(trackEditing.projectId!==state.activeProjectId){trackEditing.history=[];trackEditing.redo=[];trackEditing.projectId=state.activeProjectId;}trackEditing.history.push(action);if(trackEditing.history.length>80)trackEditing.history.shift();trackEditing.redo=[];}
-function reorderArrangementTrack(id,index,record=true){
- if(layoutLocked())return false;const from=arrangement.tracks.findIndex(t=>t.id===id);if(from<0)return false;
- const to=Math.max(0,Math.min(arrangement.tracks.length-1,Math.round(index)));if(to===from)return false;
- const before=arrangement.tracks.map(t=>t.id),[track]=arrangement.tracks.splice(from,1);arrangement.tracks.splice(to,0,track);
- if(record)recordTrackLayout({kind:'order',before,after:arrangement.tracks.map(t=>t.id)});persistArrangement();renderArrangement();return true;
+function recordTrackLayout(action){
+ trackLayoutHistory.useProject(state.activeProjectId);
+ trackLayoutHistory.record(action);
 }
-function shiftedTrackContent(original,delta){
- const starts=[...original.notes,...original.audioClips,...original.midiDrafts].map(item=>item.start);
- const minimum=starts.length?Math.min(...starts):0;
- delta=Math.max(-minimum,Math.min(7200,delta));
- const shift=item=>({...item,start:delta===0?item.start:Math.round((item.start+delta)*10000)/10000});
- return {notes:original.notes.map(shift),audioClips:original.audioClips.map(shift),midiDrafts:original.midiDrafts.map(shift)};
+function reorderArrangementTrack(id,index,record=true){
+ if(layoutLocked())return false;
+ const before=arrangement.tracks.map(track=>track.id);
+ if(!MeldArrangementEdit.moveTrack(arrangement.tracks,id,index))return false;
+ if(record)recordTrackLayout({kind:'order',before,after:arrangement.tracks.map(track=>track.id)});
+ persistArrangement();renderArrangement();return true;
 }
 function commitTrackShift(track,before,record=true){const after=trackContentSnapshot(track);if(JSON.stringify(before)===JSON.stringify(after))return false;if(record)recordTrackLayout({kind:'shift',trackId:track.id,before,after});calculateArrangementDuration();persistArrangement();renderArrangement();return true;}
 function timelineRegions(track){
@@ -69,36 +66,18 @@ function deleteArrangementTracks(ids){
  return removed.length;
 }
 function undoTrackLayout(redo=false){
- if(layoutLocked()||trackEditing.drag)return;const from=redo?trackEditing.redo:trackEditing.history,to=redo?trackEditing.history:trackEditing.redo,action=from.at(-1);if(!action)return;
- if(action.kind==='shift'){const track=arrangement.tracks.find(t=>t.id===action.trackId),expected=redo?action.before:action.after;if(!track||JSON.stringify(trackContentSnapshot(track))!==JSON.stringify(expected)){showToast('音轨内容已有后续修改，不能撤销这次移动');return;}stopArrangementPlayback(false);Object.assign(track,JSON.parse(JSON.stringify(redo?action.after:action.before)));}
- else if(action.kind==='rename'){
-  const track=arrangement.tracks.find(item=>item.id===action.trackId);
-  if(!track||track.name!==(redo?action.before:action.after)){showToast('音轨名称已变化');return;}
-  track.name=redo?action.after:action.before;
- }
- else if(action.kind==='delete'){
-  releasePerformanceKeys();stopArrangementPlayback(false);
-  const ids=new Set(action.removed.map(track=>track.id));
-  if(redo){
-   if(action.removed.some(saved=>JSON.stringify(arrangement.tracks.find(track=>track.id===saved.id))!==JSON.stringify(saved))){showToast('恢复的音轨已有修改，不能重做删除');return;}
-   arrangement.tracks=arrangement.tracks.filter(track=>!ids.has(track.id));
-   if(ids.has(arrangementTrackSelection))arrangementTrackSelection=null;
-  }else{
-   const tracks=new Map([...action.removed.map(cloneArrangementTrackData),...arrangement.tracks].map(track=>[track.id,track]));
-   arrangement.tracks=[...action.before.filter(id=>tracks.has(id)).map(id=>tracks.get(id)),...arrangement.tracks.filter(track=>!action.before.includes(track.id))];
-  }
- }
- else{
-  const expected=redo?action.before:action.after;
-  if(arrangement.tracks.length!==expected.length||arrangement.tracks.some((track,index)=>track.id!==expected[index])){
-   showToast('音轨已有后续修改，不能恢复这次排序');
-   return;
-  }
-  const order=redo?action.after:action.before;
-  const byId=new Map(arrangement.tracks.map(track=>[track.id,track]));
-  arrangement.tracks=order.map(id=>byId.get(id));
- }
- from.pop();to.push(action);calculateArrangementDuration();persistArrangement();renderArrangement();
+ if(layoutLocked()||trackEditing.drag)return;
+ trackLayoutHistory.useProject(state.activeProjectId);
+ const result=trackLayoutHistory.step(redo,arrangement.tracks,{
+  releaseKeys:releasePerformanceKeys,
+  stop:()=>stopArrangementPlayback(false),
+  clearSelection(ids){if(ids.has(arrangementTrackSelection))arrangementTrackSelection=null;},
+  clone:cloneArrangementTrackData,
+ });
+ if(!result)return;
+ if(result.error){showToast(result.error);return;}
+ arrangement.tracks=result.tracks;
+ calculateArrangementDuration();persistArrangement();renderArrangement();
 }
 let timelineScissors=false;
 let selectedTimelineClip=null;
@@ -172,10 +151,7 @@ function moveTrackLayoutDrag(event){
   const raw=dx/drag.width*drag.duration,snap=document.getElementById('arrangementMoveSnap').checked&&!event.altKey;
   const step=60/arrangement.baseBpm/4,delta=snap?Math.round(raw/step)*step:raw;
   const {start,end}=drag.region;
-  const minSpan=Math.min(.03,end-start);
-  drag.delta=drag.edge==='start'?Math.max(0,Math.min(end-start-minSpan,delta)):
-   drag.edge==='end'?Math.min(0,Math.max(start+minSpan-end,delta)):
-   Math.max(-start,Math.min(7200-end,delta));
+  drag.delta=MeldArrangementEdit.dragDelta(start,end,delta,drag.edge);
   if(drag.edge){
    const crop=Math.abs(drag.delta)/(end-start)*100;
    drag.clip.style.clipPath=drag.edge==='start'?`inset(0 0 0 ${crop}%)`:`inset(0 ${crop}% 0 0)`;
@@ -202,7 +178,7 @@ function endTrackLayoutDrag(event,cancel=false){
  else if(!cancel&&drag.moved)reorderArrangementTrack(drag.id,drag.index);
  trackEditing.suppressClick=true;window.setTimeout(()=>{trackEditing.suppressClick=false;},0);renderTrackLayoutState();
 }
-function renderTrackLayoutState(){if(selectedTimelineClip&&!selectedTimelineClip.isConnected)selectTimelineClip(null);if(trackEditing.projectId!==state.activeProjectId){trackEditing.history=[];trackEditing.redo=[];trackEditing.projectId=state.activeProjectId;}const undo=document.getElementById('trackLayoutUndo');if(!undo)return;undo.disabled=!trackEditing.history.length||layoutLocked();document.getElementById('trackLayoutRedo').disabled=!trackEditing.redo.length||layoutLocked();document.getElementById('trackLayoutStatus').textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';}
+function renderTrackLayoutState(){if(selectedTimelineClip&&!selectedTimelineClip.isConnected)selectTimelineClip(null);trackLayoutHistory.useProject(state.activeProjectId);const undo=document.getElementById('trackLayoutUndo');if(!undo)return;undo.disabled=!trackLayoutHistory.canUndo||layoutLocked();document.getElementById('trackLayoutRedo').disabled=!trackLayoutHistory.canRedo||layoutLocked();document.getElementById('trackLayoutStatus').textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';}
 function arrangementTrackClipHtml(track,duration){
  const regions=timelineRegions(track),trackId=escapeHtml(track.id),name=escapeHtml(track.name);
  const endAt=Math.max(0,...regions.map(region=>region.end))/duration*100;

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import '../public/piano-roll.js';
+import { transform } from 'esbuild';
+import { readFile } from 'node:fs/promises';
 
-const { applySlide, slideOffsets } = globalThis.MeldPianoRollCore;
+const source = await readFile(new URL('../client/piano-roll-core.ts', import.meta.url), 'utf8');
+const { code } = await transform(source, { loader: 'ts', format: 'esm' });
+const { applySlide, slideOffsets, inScale, snapPitch } = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 
 test('Dorian retains the raised sixth and chromatic movement can land on any semitone', () => {
-  const {inScale, snapPitch} = globalThis.MeldPianoRollCore;
   assert.equal(inScale(61,{tonic:4,mode:'dorian'}),true);
   assert.equal(inScale(61,{tonic:4,mode:'minor'}),false);
   assert.equal(snapPitch(61,{tonic:4,mode:'chromatic'}),61);

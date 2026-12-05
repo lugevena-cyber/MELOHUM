@@ -40,7 +40,11 @@ const workspaceRuntimes = [
  ['MeldArrangementAudio', 'client/arrangement-audio.ts'],
  ['MeldArrangementTransport', 'client/arrangement-transport.ts'],
  ['MeldWorkspaceNavigation', 'client/workspace-navigation.ts'],
- ['MeldTimelineRegions', 'client/timeline-regions.ts']
+ ['MeldTimelineRegions', 'client/timeline-regions.ts'],
+ ['MeldPianoRoll', 'client/piano-roll-runtime.ts'],
+ ['MeldArrangementRollRuntime', 'client/arrangement-roll.ts'],
+ ['MeldArrangementEdit', 'client/arrangement-edit.ts'],
+ ['MeldArrangementMixer', 'client/arrangement-mixer.ts']
 ];
 const runtimes = await Promise.all(workspaceRuntimes.map(async ([globalName, source]) => {
  const {outputFiles} = await build({
@@ -49,7 +53,7 @@ const runtimes = await Promise.all(workspaceRuntimes.map(async ([globalName, sou
  });
  return outputFiles[0].text;
 }));
-const workspaceCode = [...runtimes,...[...workspacePage.matchAll(workspaceScripts)]
+const workspaceCode = [...runtimes,'const MeldPianoRollCore = MeldPianoRoll.core;',...[...workspacePage.matchAll(workspaceScripts)]
   .map(([, path]) => readFileSync(`public/${path}`, 'utf8'))
  ]
   .join('\n;\n')

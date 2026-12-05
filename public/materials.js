@@ -202,9 +202,13 @@ async function prepareMaterialAudioTracks(tracks,context=getAudioContext()){
  const ids=new Set(tracks.flatMap(track=>(track.audioClips||[]).map(clip=>clip.audioAssetId)));for(const id of materialLibrary.buffers.keys())if(!ids.has(id))materialLibrary.buffers.delete(id);await Promise.all([...ids].map(id=>loadMaterialAudioBuffer(id,context)));
 }
 function scheduleMaterialAudio(track,clip,when,timelineOffset,speedScale,end=Infinity){
- const context=getAudioContext(),buffer=materialLibrary.buffers.get(clip.audioAssetId),window=MeldMaterialCore.sourceWindow(clip,timelineOffset,speedScale);if(!buffer||!window)return;
- const duration=Math.min(window.duration,buffer.duration-window.offset,(end-window.from)*speedScale);if(duration<=0)return;
- const source=context.createBufferSource(),gain=context.createGain();source.buffer=buffer;source.playbackRate.value=1;gain.gain.value=1;source.connect(gain);gain.connect(getArrangementDestination(track,null,context));source.onended=()=>{source.meldEnded=true;try{source.disconnect();gain.disconnect();}catch{}};source.start(when,window.offset,duration);source.stop(when+duration+.02);arrangement.nodes.push(source);state.playNodes.push(source);
+ const context=getAudioContext();
+ const source=MeldArrangementAudio.scheduleRecordedClip({
+  context,buffer:materialLibrary.buffers.get(clip.audioAssetId),
+  source:MeldMaterialCore.sourceWindow(clip,timelineOffset,speedScale),
+  when,end,scale:speedScale,destination:()=>getArrangementDestination(track,null,context),
+ });
+ if(source){arrangement.nodes.push(source);state.playNodes.push(source);}
 }
 function setupMaterialLibrary(){
  materialElement('saveMaterialBtn').addEventListener('click',captureStudioMaterial);

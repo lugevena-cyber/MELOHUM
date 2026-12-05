@@ -4792,18 +4792,11 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
   if (arrangement.loadingAudio) { stopArrangementPlayback(false); if (!explicitPosition) return; }
   if (arrangement.isPlaying) { stopArrangementPlayback(false); if (!explicitPosition) return; }
   const loop = fullMix || auditionIds ? null : activeArrangementLoop();
-  const selected = loop && !loop.trackIds ? selectedArrangementTrack() : null;
-  const selectedIds = loop?.trackIds ? new Set(loop.trackIds) : null;
-  const hasSolo = arrangement.tracks.some(track => track.solo);
-  const end = auditionEnd ?? loop?.end ?? arrangement.duration;
-  const tracks = arrangement.tracks.filter(track => {
-    if (auditionIds) {
-      return auditionIds.has(track.id) && (
-        track.notes.some(note => note.start < end && note.start + note.duration > offset) ||
-        (track.audioClips || []).some(clip => clip.start < end && clip.start + MeldMaterialCore.clipDuration(clip, arrangement.baseBpm, arrangement.bpm) > offset)
-      );
-    }
-    return !track.muted && (selectedIds ? selectedIds.has(track.id) : selected ? track === selected : !hasSolo || track.solo) && MeldMaterialCore.hasContent(track);
+  const {tracks,end,selected,selectedIds}=MeldArrangementAudio.planPlayback({
+    tracks:arrangement.tracks, selected:loop&&!loop.trackIds?selectedArrangementTrack():null,
+    loop,auditionIds,auditionEnd,duration:arrangement.duration,offset,
+    clipDuration:clip=>MeldMaterialCore.clipDuration(clip,arrangement.baseBpm,arrangement.bpm),
+    hasContent:MeldMaterialCore.hasContent,
   });
   if (!tracks.length && !selected) {
     showToast(auditionIds ? "本次修改范围没有可试听的音符或原声" : "编曲台还没有可播放的音符或原声");
@@ -4824,8 +4817,7 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
   state.playNodes = []; arrangement.nodes = [];
   const context = audioContext, speedScale = arrangement.baseBpm / arrangement.bpm;
   const startAt = context.currentTime + .08;
-  offset = Math.max(0, Math.min(arrangement.duration - .01, offset));
-  if (loop && (offset < loop.start || offset >= loop.end)) offset = loop.start;
+  offset = MeldArrangementAudio.playbackOffset(offset,arrangement.duration,loop);
   arrangement.isPlaying = true;
   updateArrangementPlayhead(offset);
   startArrangementScheduler(tracks, startAt, speedScale, offset, end, loop?.start);
@@ -4835,20 +4827,12 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
     : selected
     ? `${selected.name} · ${selected.muted ? "已静音" : tracks.length ? "段落循环" : "空音轨"}`
     : `${tracks.length} 条音轨${selectedIds?'循环播放':'正在播放'}`;
-  const finishPass = () => {
-    if (!arrangement.isPlaying) return;
-    stopArrangementPlayback(false);
-  };
-  const tick = () => {
-    if (!arrangement.isPlaying) return;
-    const position = MeldArrangementAudio.arrangementPosition(context.currentTime, startAt, offset, speedScale);
-    const playhead=loop&&position>=end?loop.start+(position-end)%(end-loop.start):Math.min(position,end);
-    updateArrangementPlayhead(playhead);
-    if (loop || position < end) arrangement.raf = requestAnimationFrame(tick);
-    else finishPass();
-  };
-  arrangement.raf = requestAnimationFrame(tick);
-  if(!loop)arrangement.endTimer = window.setTimeout(finishPass, (end - offset) * speedScale * 1000 + 480);
+  arrangement.endTimer=MeldArrangementAudio.followPlayback({
+    now:()=>context.currentTime,startAt,offset,scale:speedScale,end,loopStart:loop?.start,
+    isPlaying:()=>arrangement.isPlaying,
+    seek:updateArrangementPlayhead,stop:()=>stopArrangementPlayback(false),
+    setFrame:handle=>{arrangement.raf=handle;},
+  });
 }
 
 function toggleView(view) {
