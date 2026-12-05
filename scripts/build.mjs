@@ -13,10 +13,11 @@ await build({
  entryPoints:['client/workspace-page-markup.tsx'],outfile:markupPath,
  bundle:true,packages:'external',format:'esm',platform:'node',target:'node20'
 });
-let workspacePage;
+let workspacePage, aiPage;
 try {
- const {renderWorkspacePage} = await import(pathToFileURL(markupPath).href);
+ const {renderWorkspacePage,renderAiSettingsPage} = await import(pathToFileURL(markupPath).href);
  workspacePage = renderWorkspacePage(readFileSync('public/index.html', 'utf8'));
+ aiPage = renderAiSettingsPage(readFileSync('public/ai-settings.html','utf8'));
 } finally {
  rmSync(markupPath);
 }
@@ -31,11 +32,13 @@ async function browserModule(name, source) {
  writeFileSync(`dist/client/${asset}`,bytes);
  return asset;
 }
-const [scoreAsset, toolbarAsset, materialsAsset] = await Promise.all([
+const [scoreAsset, toolbarAsset, materialsAsset, aiAsset] = await Promise.all([
  browserModule('smart-score-data','client/smart-score-data.js'),
  browserModule('workspace-toolbar','client/workspace-toolbar.tsx'),
- browserModule('material-storage','client/material-storage.ts')
+ browserModule('material-storage','client/material-storage.ts'),
+ browserModule('ai-settings','client/ai-settings.tsx')
 ]);
+writeFileSync('dist/client/ai-settings.html',aiPage.replace('src="ai-settings.mjs"','src="'+aiAsset+'"'));
 const workspaceRuntimes = [
  ['MeldArrangementAudio', 'client/arrangement-audio.ts'],
  ['MeldArrangementTransport', 'client/arrangement-transport.ts'],

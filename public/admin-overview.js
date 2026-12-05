@@ -106,31 +106,17 @@
  }
 
  function renderAnnouncements(host,announcements,manage){
-  const posts=announcements.map(post=>{
-   if(!manage)return inboxPost(post);
-   const article=document.createElement('article'),title=document.createElement('h4');
-   const time=document.createElement('time'),body=document.createElement('p');
-   title.textContent=post.title;
-   time.dateTime=new Date(post.published_at).toISOString();
-   time.textContent=formatDate.format(post.published_at);
-   body.textContent=post.body;
-   article.append(title,time,body);
-   if(manage){
-    if(post.withdrawn_at){
-     const state=document.createElement('small');state.textContent='已撤回';article.append(state);
-    }else{
-     const remove=document.createElement('button');
-     remove.type='button';remove.textContent='撤回';
-     remove.addEventListener('click',()=>withdraw(post.id));
-     article.append(remove);
-    }
-   }
-   return article;
-  });
-  if(!posts.length){
-   const empty=document.createElement('p');empty.textContent='暂无公告';posts.push(empty);
+  if(manage){
+   MeldWorkspaceUI.controls.renderAdminAnnouncements(host,announcements.map(post=>({
+    id:post.id,title:post.title,body:post.body,date:formatDate.format(post.published_at),
+    iso:new Date(post.published_at).toISOString(),withdrawn:Boolean(post.withdrawn_at),
+   })),withdraw);
+   return;
   }
-  host.replaceChildren(...posts);
+  if(announcements.length)host.replaceChildren(...announcements.map(inboxPost));
+  else {
+   const empty=document.createElement('p');empty.textContent='暂无公告';host.replaceChildren(empty);
+  }
  }
 
  async function readAnnouncements(manage){
@@ -179,17 +165,10 @@
    for(const row of entries.filter(item=>item.feature===feature)){
     for(const field of Object.keys(totals))totals[field]+=row[field];
    }
-   const row=document.createElement('tr'),heading=document.createElement('th');
-   heading.scope='row';heading.textContent=label;row.append(heading);
    const values=[totals.requests,totals.failures,totals.token_reports?totals.input_tokens:null,totals.token_reports?totals.output_tokens:null];
-   for(const value of values){
-    const cell=document.createElement('td');
-    cell.textContent=value===null?'—':formatNumber.format(value);
-    row.append(cell);
-   }
-   return row;
+   return {label,values:values.map(value=>value===null?'—':formatNumber.format(value))};
   });
-  el('adminUsageRows').replaceChildren(...rows);
+  MeldWorkspaceUI.controls.renderAdminUsageRows(el('adminUsageRows'),rows);
   el('adminUsageTable').hidden=false;
  }
  usageRange.addEventListener('change',renderUsage);
@@ -202,16 +181,14 @@
    ['AI 服务',data.services.ai?'已配置':'待配置'],['音频转录',data.services.transcription?'已配置':'待配置'],
    ['Google 登录',data.services.social.includes('google')?'已配置':'待配置'],['微信登录',data.services.social.includes('wechat')?'已配置':'待配置']
   ];
-  el('adminOverviewMetrics').replaceChildren(...rows.map(([key,value])=>{
-   const card=document.createElement('div'),label=document.createElement('dt'),item=document.createElement('dd');
-   label.textContent=key;item.textContent=typeof value==='number'?formatNumber.format(value):value;
-   card.append(label,item);return card;
-  }));
+  MeldWorkspaceUI.controls.renderAdminMetrics(el('adminOverviewMetrics'),rows.map(([label,value])=>[
+   label,typeof value==='number'?formatNumber.format(value):value,
+  ]));
  }
 
  el('adminOpenBtn').addEventListener('click',()=>{
-  el('adminOverviewMetrics').replaceChildren();
-  el('adminAnnouncements').replaceChildren();
+  MeldWorkspaceUI.controls.renderAdminMetrics(el('adminOverviewMetrics'),[]);
+  MeldWorkspaceUI.controls.renderAdminAnnouncements(el('adminAnnouncements'),[],withdraw);
   el('adminUsageTable').hidden=true;
   admin.showModal();
   loadInto(el('adminOverviewStatus'),readOverview);

@@ -134,3 +134,83 @@ export function renderAssistantLog(host: HTMLElement,messages:readonly Message[]
   </article>));
 }
 
+
+export function renderDx7LabVoices(host: HTMLElement,voices:Array<{id:string;label:string;bank:string;slot:number}>,selected:string) {
+  display(host,voices.map(voice=><button key={voice.id} type="button"
+    className={`lab-dx7-voice${voice.id===selected?' active':''}`} data-lab-instrument={voice.id} aria-pressed={voice.id===selected}>
+    <strong>{voice.label}</strong><small>{voice.bank} · {String(voice.slot).padStart(2,'0')}</small>
+  </button>));
+}
+
+export function renderTrackInstrumentChoices(host: HTMLElement,items:Array<Instrument & {color:string}>,current?:string) {
+  display(host,items.map(item=><button key={item.id} type="button" data-track-instrument={item.id}
+    aria-current={item.id===current?true:undefined} style={{'--choice-color':item.color} as CSSProperties}>
+    <span aria-hidden="true" dangerouslySetInnerHTML={{__html:item.icon}} />
+    <strong>{item.name}</strong>
+    <small>{item.id===current?'当前音色 · ':''}{item.custom?'我的音色':item.en??''}</small>
+  </button>));
+}
+
+
+type MaterialCard = {
+ id:string; name:string; audio?:{duration:number;peaks?:number[]}|null;
+ notes:Array<{start:number;duration:number;midi:number}>; bpm:number; instrumentName:string; deletedAt?:number|null;
+};
+function MaterialWave({item}: {item: MaterialCard}) {
+ const peaks=item.audio?.peaks;
+ if(peaks?.length)return <svg className="material-wave" viewBox="0 0 240 36" aria-hidden="true">
+   {peaks.map((peak,i)=><path key={i} d={`M${(i+.5)*240/peaks.length} ${18-peak*16}v${Math.max(1,peak*32)}`} />)}
+ </svg>;
+ const {notes}=item;
+ if(!notes.length)return null;
+ const duration=Math.max(1,...notes.map(note=>note.start+note.duration));
+ const min=Math.min(...notes.map(note=>note.midi)),span=Math.max(12,Math.max(...notes.map(note=>note.midi))-min);
+ return <svg className="material-wave" viewBox="0 0 240 36" aria-hidden="true">
+   {notes.slice(0,200).map((note,i)=><path key={i} d={`M${note.start/duration*240} ${29-(note.midi-min)/span*23}h${Math.max(2,note.duration/duration*240)}`} />)}
+ </svg>;
+}
+
+export function renderMaterials(host:HTMLElement,items:MaterialCard[],selected:string|null,formatTime:(seconds:number)=>string) {
+ display(host,items.map(item=><button key={item.id} type="button" className={`material-card${item.id===selected?' selected':''}`}
+   data-material-id={item.id} aria-pressed={item.id===selected}>
+   <span className="material-card-type">{item.audio?'原声 + 素材':'旋律素材'}{item.deletedAt?' · 回收站':''}</span>
+   <strong>{item.name}</strong><MaterialWave item={item} />
+   <small>{item.audio?`原声 ${formatTime(item.audio.duration)} · `:''}{item.notes.length} 音符 · {item.bpm} BPM · {item.instrumentName}</small>
+ </button>));
+}
+
+export function renderPlacedClips(host:HTMLElement,clips:Array<{id:string;name:string;time:string}>,locked:boolean) {
+ display(host,clips.map(clip=><span key={clip.id} className="placed-audio-clip">{clip.name} · {clip.time} 起
+  <button type="button" data-remove-audio={clip.id} aria-label={`移除原声片段 ${clip.name}`} disabled={locked}>×</button>
+ </span>));
+}
+
+export function renderMyPatchCards(host:HTMLElement,patches:Array<{id:string;name:string;baseName:string;color:string;description:string;active:boolean}>,
+ load:(id:string)=>void,remove:(id:string)=>void) {
+ display(host,patches.map(patch=><article key={patch.id} className={`my-patch-card${patch.active?' active':''}`}
+   style={{'--patch-color':patch.color} as CSSProperties}>
+   <button className="my-patch-main" type="button" data-load-patch={patch.id} onClick={()=>load(patch.id)}>
+     <span>{patch.baseName}</span><strong>{patch.name}</strong><small>{patch.description}</small>
+   </button>
+   <button className="my-patch-delete" type="button" data-delete-patch={patch.id} aria-label={`删除${patch.name}`}
+     onClick={event=>{event.stopPropagation();remove(patch.id);}}>×</button>
+ </article>));
+}
+
+export function renderAdminMetrics(host:HTMLElement,rows:Array<[string,string]>) {
+ display(host,rows.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>));
+}
+
+export function renderAdminUsageRows(host:HTMLElement,rows:Array<{label:string;values:string[]}>) {
+ display(host,rows.map(({label,values})=><tr key={label}><th scope="row">{label}</th>
+  {values.map((value,i)=><td key={i}>{value}</td>)}
+ </tr>));
+}
+
+export function renderAdminAnnouncements(host:HTMLElement,posts:Array<{id:number;title:string;body:string;date:string;iso:string;withdrawn:boolean}>,withdraw:(id:number)=>void) {
+ display(host,posts.length?posts.map(post=><article key={post.id}>
+   <h4>{post.title}</h4><time dateTime={post.iso}>{post.date}</time><p>{post.body}</p>
+   {post.withdrawn?<small>已撤回</small>:<button type="button" onClick={()=>withdraw(post.id)}>撤回</button>}
+ </article>):<p>暂无公告</p>);
+}
+

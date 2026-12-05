@@ -675,41 +675,23 @@ function selectInstrument(id, announce = false) {
 function renderMyPatches() {
   if (!els.myPatchGrid) return;
   els.myPatchEmpty.hidden = customPatches.length > 0;
-  els.myPatchGrid.innerHTML = customPatches
-    .map((patch) => {
-      const base = getInstrumentDefinition(`custom:${patch.id}`);
-      return `
-        <article class="my-patch-card${labState.presetName === patch.name ? " active" : ""}" style="--patch-color:${base.color}">
-          <button class="my-patch-main" type="button" data-load-patch="${escapeHtml(patch.id)}">
-            <span>${escapeHtml(base.name)}</span>
-            <strong>${escapeHtml(patch.name)}</strong>
-            <small>${escapeHtml(base.desc.replace("我的音色 · ", ""))} · ${formatLabValue("brightness", patch.params.brightness)}</small>
-          </button>
-          <button class="my-patch-delete" type="button" data-delete-patch="${escapeHtml(patch.id)}" aria-label="删除${escapeHtml(patch.name)}">×</button>
-        </article>
-      `;
-    })
-    .join("");
-  els.myPatchGrid.querySelectorAll("[data-load-patch]").forEach((button) => {
-    button.addEventListener("click", () => {
-      const patch = customPatches.find((item) => item.id === button.dataset.loadPatch);
-      if (!patch) return;
-      labState.instrument = patch.instrument;
-      labState.params = { ...LAB_DEFAULTS[patch.instrument], ...patch.params };
-      labState.presetName = patch.name;
-      labState.presetMeta = `${patch.instrument.toUpperCase()} · MY PATCH`;
-      syncLabControls();
-      renderLabPresets();
-      saveLabSettings();
-      els.labStatusText.textContent = `已载入我的音色「${patch.name}」`;
-    });
+  const items=customPatches.map(patch=>{
+    const base=getInstrumentDefinition('custom:'+patch.id);
+    return {id:patch.id,name:patch.name,baseName:base.name,color:base.color,active:labState.presetName===patch.name,
+      description:base.desc.replace('我的音色 · ','')+' · '+formatLabValue('brightness',patch.params.brightness)};
   });
-  els.myPatchGrid.querySelectorAll("[data-delete-patch]").forEach((button) => {
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      askDeletePatch(button.dataset.deletePatch);
-    });
-  });
+  MeldWorkspaceUI.controls.renderMyPatchCards(els.myPatchGrid,items,id=>{
+    const patch=customPatches.find(item=>item.id===id);
+    if(!patch)return;
+    labState.instrument=patch.instrument;
+    labState.params={...LAB_DEFAULTS[patch.instrument],...patch.params};
+    labState.presetName=patch.name;
+    labState.presetMeta=patch.instrument.toUpperCase()+' · MY PATCH';
+    syncLabControls();
+    renderLabPresets();
+    saveLabSettings();
+    els.labStatusText.textContent='已载入我的音色「'+patch.name+'」';
+  },askDeletePatch);
 }
 
 function openPatchDialog() {
@@ -4470,17 +4452,7 @@ function renderTrackInstrumentChoices() {
   });
   const index = instruments.findIndex(instrument => instrument.id === current);
   if (index > 0) instruments.unshift(...instruments.splice(index, 1));
-  els.trackInstrumentChoices.innerHTML = instruments
-    .map(
-      (instrument) => `
-        <button type="button" data-track-instrument="${escapeHtml(instrument.id)}" ${instrument.id === current ? 'aria-current="true"' : ''} style="--choice-color:${instrument.color}">
-          <span aria-hidden="true">${instrument.icon}</span>
-          <strong>${escapeHtml(instrument.name)}</strong>
-          <small>${instrument.id === current ? "当前音色 · " : ""}${escapeHtml(instrument.custom ? "我的音色" : instrument.en || "")}</small>
-        </button>
-      `
-    )
-    .join("");
+  MeldWorkspaceUI.controls.renderTrackInstrumentChoices(els.trackInstrumentChoices,instruments,current);
   els.trackInstrumentStatus.textContent = instruments.length ? "" : "没有找到匹配的音色。";
 }
 
