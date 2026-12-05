@@ -2,6 +2,7 @@ import { memo } from 'react';
 import type { CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
+import { createStore, useStore } from 'zustand';
 import { regions, visiblePeaks } from './timeline-regions';
 
 type Note = {midi: number; start: number; duration: number; timelineRegion?: string};
@@ -94,27 +95,43 @@ const TrackLane = memo(function TrackLane({track,timeline,selected}: {track: Tra
   </div>;
 });
 
+type TimelineView = {
+  rows: TrackView[];
+  scale?: Timeline;
+  armed?: string;
+  selected?: string;
+  ticks: RulerTick[];
+};
+
 export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement) {
-  const headerRoot=createRoot(headers), laneRoot=createRoot(lanes), rulerRoot=createRoot(ruler);
-  let tracks: Track[]=[];
-  let timeline: Timeline;
-  let selected: string | undefined;
-  const renderLanes=()=>laneRoot.render(tracks.map(track=><TrackLane key={track.id} track={track} timeline={timeline} selected={selected===track.id} />));
+  const store=createStore<TimelineView>(()=>({rows:[],ticks:[]}));
+  function Headers() {
+    const {rows,armed,selected}=useStore(store);
+    return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} armed={row.track.id===armed} selected={row.track.id===selected}/>);
+  }
+  function Lanes() {
+    const {rows,scale,selected}=useStore(store);
+    if(!scale)return null;
+    return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} selected={selected===track.id}/>);
+  }
+  function Ruler() {
+    const ticks=useStore(store,state=>state.ticks);
+    return ticks.map(({position,measure,time})=><span key={measure} className={position>=87?'ruler-trailing':undefined}
+      style={{left:`${position}%`}}><b>{measure}</b><small>{time}</small></span>);
+  }
+  const headerRoot=createRoot(headers),laneRoot=createRoot(lanes),rulerRoot=createRoot(ruler);
+  flushSync(()=>{
+    headerRoot.render(<Headers/>);
+    laneRoot.render(<Lanes/>);
+    rulerRoot.render(<Ruler/>);
+  });
   return {
-    render(rows: TrackView[], scale: Timeline, armed: string | undefined, selection: string | undefined, ticks: RulerTick[]) {
-      timeline=scale;
-      selected=selection;
-      tracks=rows.map(({track})=>({...track}));
-      flushSync(()=>{
-        headerRoot.render(rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} armed={row.track.id===armed} selected={row.track.id===selected} />));
-        renderLanes();
-        rulerRoot.render(ticks.map(({position,measure,time})=><span key={measure} className={position>=87?'ruler-trailing':undefined} style={{left:`${position}%`}}><b>{measure}</b><small>{time}</small></span>));
-      });
+    render(rows: TrackView[], scale: Timeline, armed: string|undefined, selected: string|undefined, ticks: RulerTick[]) {
+      flushSync(()=>store.setState({rows:rows.map(row=>({...row,track:{...row.track}})),scale,armed,selected,ticks}));
     },
     updateLane(track: Track) {
-      if(!timeline)return;
-      tracks=tracks.map(row=>row.id===track.id?{...track}:row);
-      flushSync(renderLanes);
+      if(!store.getState().scale)return;
+      flushSync(()=>store.setState(({rows})=>({rows:rows.map(row=>row.track.id===track.id?{...row,track:{...track}}:row)})));
     },
   };
 }

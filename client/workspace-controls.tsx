@@ -142,16 +142,6 @@ export function renderDx7LabVoices(host: HTMLElement,voices:Array<{id:string;lab
   </button>));
 }
 
-export function renderTrackInstrumentChoices(host: HTMLElement,items:Array<Instrument & {color:string}>,current?:string) {
-  display(host,items.map(item=><button key={item.id} type="button" data-track-instrument={item.id}
-    aria-current={item.id===current?true:undefined} style={{'--choice-color':item.color} as CSSProperties}>
-    <span aria-hidden="true" dangerouslySetInnerHTML={{__html:item.icon}} />
-    <strong>{item.name}</strong>
-    <small>{item.id===current?'当前音色 · ':''}{item.custom?'我的音色':item.en??''}</small>
-  </button>));
-}
-
-
 type MaterialCard = {
  id:string; name:string; audio?:{duration:number;peaks?:number[]}|null;
  notes:Array<{start:number;duration:number;midi:number}>; bpm:number; instrumentName:string; deletedAt?:number|null;
@@ -196,21 +186,3 @@ export function renderMyPatchCards(host:HTMLElement,patches:Array<{id:string;nam
      onClick={event=>{event.stopPropagation();remove(patch.id);}}>×</button>
  </article>));
 }
-
-export function renderAdminMetrics(host:HTMLElement,rows:Array<[string,string]>) {
- display(host,rows.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>));
-}
-
-export function renderAdminUsageRows(host:HTMLElement,rows:Array<{label:string;values:string[]}>) {
- display(host,rows.map(({label,values})=><tr key={label}><th scope="row">{label}</th>
-  {values.map((value,i)=><td key={i}>{value}</td>)}
- </tr>));
-}
-
-export function renderAdminAnnouncements(host:HTMLElement,posts:Array<{id:number;title:string;body:string;date:string;iso:string;withdrawn:boolean}>,withdraw:(id:number)=>void) {
- display(host,posts.length?posts.map(post=><article key={post.id}>
-   <h4>{post.title}</h4><time dateTime={post.iso}>{post.date}</time><p>{post.body}</p>
-   {post.withdrawn?<small>已撤回</small>:<button type="button" onClick={()=>withdraw(post.id)}>撤回</button>}
- </article>):<p>暂无公告</p>);
-}
-

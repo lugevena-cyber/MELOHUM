@@ -3,3 +3,10 @@ export * as pianoRollCore from './piano-roll-core';
 export { mountTimeline } from './workspace-timeline';
 export * as controls from './workspace-controls';
 export { mountDx7Library } from './dx7-library-view';
+
+export { mountInbox } from './workspace-inbox';
+export { mountAuthDialog } from './workspace-auth';
+export { openEditor, openConfirmation } from './workspace-form-dialog';
+export { mountAdmin } from './workspace-admin';
+export { openInstrumentPicker } from './workspace-instrument-picker';
+export { mountAccountStorage } from './workspace-account-storage';

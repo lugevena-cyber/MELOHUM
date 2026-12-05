@@ -11,42 +11,37 @@
  }
  const scroller=document.querySelector('#arrangementView .arrangement-editor');
  scroller.addEventListener('scroll',()=>scroller.style.setProperty('--track-scroll-top',`${scroller.scrollTop}px`),{passive:true});
- const deletion=el('deleteTracksDialog'), numbers=el('deleteTrackNumbers'), deleteStatus=el('deleteTracksStatus');
- let originalOrder=[];
+ const deletion=el('deleteTracksDialog');
  function openDelete(id){
   if(layoutLocked()){showToast('请先停止分轨录制');return;}
   if(!arrangement.tracks.length){showToast('当前没有音轨');return;}
-  originalOrder=arrangement.tracks.map(track=>track.id);
-  const index=originalOrder.indexOf(id);
-  numbers.value=index<0?'':String(index+1).padStart(2,'0');
-  deleteStatus.textContent='';
-  deletion.showModal();
-  numbers.select();
+  const order=arrangement.tracks.map(track=>track.id);
+  const index=order.indexOf(id);
+  MeldWorkspaceUI.openEditor(deletion,{
+   title:'删除音轨',submitLabel:'删除所选音轨',
+   fields:[{name:'deleteTrackNumbers',label:'轨道编号',value:index<0?'':String(index+1).padStart(2,'0')}],
+   summary:'可输入 01、1 或 01-03。多条用逗号或顿号分隔，例如 01、07。',
+   submit:data=>{
+    if(order.join(',')!==arrangement.tracks.map(track=>track.id).join(','))
+     throw new Error('音轨顺序已变化，请关闭后重新选择');
+    const count=deleteArrangementTracks(parseNumbers(String(data.get('deleteTrackNumbers')),order));
+    if(!count)throw new Error('请先停止录制或拖动');
+    deletion.close();
+    showToast(`已删除 ${count} 条音轨，可撤销音轨操作`);
+   },
+  });
  }
- function parseNumbers(value){
-  const indices=new Set();
+ function parseNumbers(value,order){
+  const ids=new Set();
   for(const part of value.split(/[,，、]/)){
    const match=part.trim().match(/^(\d{1,3})(?:\s*[-–－]\s*(\d{1,3}))?$/);
    if(!match)throw new Error('请输入有效编号，例如 01、07 或 01-03');
    const start=Number(match[1]),end=Number(match[2]??match[1]);
-   if(start<1||end<start||end>originalOrder.length)throw new Error(`编号须在 1–${originalOrder.length} 内，范围从小到大`);
-   for(let index=start;index<=end;index++)indices.add(index);
+   if(start<1||end<start||end>order.length)throw new Error(`编号须在 1–${order.length} 内，范围从小到大`);
+   for(let index=start;index<=end;index++)ids.add(order[index-1]);
   }
-  return new Set([...indices].map(index=>originalOrder[index-1]));
+  return ids;
  }
- el('deleteTracksForm').addEventListener('submit',event=>{
-  event.preventDefault();
-  if(originalOrder.join(',')!==arrangement.tracks.map(track=>track.id).join(',')){
-   deleteStatus.textContent='音轨顺序已变化，请关闭后重新选择';return;
-  }
-  try{
-   const count=deleteArrangementTracks(parseNumbers(numbers.value));
-   if(!count){deleteStatus.textContent='请先停止录制或拖动';return;}
-   deletion.close();
-   showToast(`已删除 ${count} 条音轨，可撤销音轨操作`);
-  }catch(error){deleteStatus.textContent=error.message;}
- });
- el('cancelDeleteTracks').addEventListener('click',()=>deletion.close());
  el('removeTracks').addEventListener('click',()=>openDelete(selectedArrangementTrack()?.id));
  el('addEmptyTrack').addEventListener('click',event=>{
   if(layoutLocked()){showToast('请先停止分轨录制');return;}

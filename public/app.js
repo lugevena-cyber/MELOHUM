@@ -312,17 +312,6 @@ const els = {
   cloudStatus: document.getElementById("cloudStatus"),
   authBtn: document.getElementById("authBtn"),
   authDialog: document.getElementById("authDialog"),
-  authTitle: document.getElementById("authTitle"),
-  authCopy: document.getElementById("authCopy"),
-  authTabs: document.querySelector(".auth-tabs"),
-  authForm: document.getElementById("authForm"),
-  authEmailInput: document.getElementById("authEmailInput"),
-  authPasswordInput: document.getElementById("authPasswordInput"),
-  authMessage: document.getElementById("authMessage"),
-  authSubmitBtn: document.getElementById("authSubmitBtn"),
-  authCancelBtn: document.getElementById("authCancelBtn"),
-  authCloseBtn: document.getElementById("authCloseBtn"),
-  authLogoutBtn: document.getElementById("authLogoutBtn"),
   studioView: document.getElementById("studioView"),
   worksView: document.getElementById("worksView"),
   labView: document.getElementById("labView"),
@@ -339,19 +328,7 @@ const els = {
   emptyBackBtn: document.getElementById("emptyBackBtn"),
   emptyDemoBtn: document.getElementById("emptyDemoBtn"),
   projectDialog: document.getElementById("projectDialog"),
-  projectDialogTitle: document.getElementById("projectDialogTitle"),
-  projectDialogCloseBtn: document.getElementById("projectDialogCloseBtn"),
-  projectForm: document.getElementById("projectForm"),
-  projectNameInput: document.getElementById("projectNameInput"),
-  projectMemoInput: document.getElementById("projectMemoInput"),
-  projectFormSummary: document.getElementById("projectFormSummary"),
-  projectCancelBtn: document.getElementById("projectCancelBtn"),
-  projectSubmitBtn: document.getElementById("projectSubmitBtn"),
   deleteDialog: document.getElementById("deleteDialog"),
-  deleteDialogTitle: document.getElementById("deleteDialogTitle"),
-  deleteDialogCopy: document.getElementById("deleteDialogCopy"),
-  deleteCancelBtn: document.getElementById("deleteCancelBtn"),
-  deleteConfirmBtn: document.getElementById("deleteConfirmBtn"),
   labInstrumentList: document.getElementById("labInstrumentList"),
   labKeyboard: document.getElementById("labKeyboard"),
   labCanvas: document.getElementById("labCanvas"),
@@ -380,11 +357,6 @@ const els = {
   myPatchGrid: document.getElementById("myPatchGrid"),
   myPatchEmpty: document.getElementById("myPatchEmpty"),
   patchDialog: document.getElementById("patchDialog"),
-  patchDialogCloseBtn: document.getElementById("patchDialogCloseBtn"),
-  patchForm: document.getElementById("patchForm"),
-  patchNameInput: document.getElementById("patchNameInput"),
-  patchFormSummary: document.getElementById("patchFormSummary"),
-  patchCancelBtn: document.getElementById("patchCancelBtn"),
   arrangementView: document.getElementById("arrangementView"),
   arrangePlayBtn: document.getElementById("arrangePlayBtn"),
   timelinePlayBtn: document.getElementById("timelinePlayBtn"),
@@ -405,12 +377,6 @@ const els = {
   arrangeAutoFillBtn: document.getElementById("arrangeAutoFillBtn"),
   arrangeBackStudioBtn: document.getElementById("arrangeBackStudioBtn"),
   trackDialog: document.getElementById("trackDialog"),
-  trackDialogCloseBtn: document.getElementById("trackDialogCloseBtn"),
-  trackDialogTitle: document.getElementById("trackDialogTitle"),
-  trackDialogCopy: document.getElementById("trackDialogCopy"),
-  trackInstrumentSearch: document.getElementById("trackInstrumentSearch"),
-  trackInstrumentStatus: document.getElementById("trackInstrumentStatus"),
-  trackInstrumentChoices: document.getElementById("trackInstrumentChoices"),
 };
 
 let audioContext = null;
@@ -435,11 +401,7 @@ let liveWaveImage = null;
 let projects = [];
 let projectPreview = null;
 let projectFilter = "all";
-let projectDialogMode = "save";
-let editingProjectId = null;
 let pendingDeleteProjectId = null;
-let pendingDeletePatchId = null;
-let deleteDialogMode = "project";
 let labState = {
   instrument: "electric",
   params: { ...LAB_DEFAULTS.electric },
@@ -456,7 +418,7 @@ let cloudEnabled = false;
 let cloudSession = null;
 let legacyProjects = [];
 let legacyCustomPatches = [];
-let authMode = "login";
+let authDialog;
 let arrangement = {
   tracks: [],
   bpm: 84,
@@ -695,25 +657,19 @@ function renderMyPatches() {
 }
 
 function openPatchDialog() {
-  const instrument = INSTRUMENTS.find((item) => item.id === labState.instrument);
-  els.patchNameInput.value = labState.presetName.includes("自定义")
-    ? `${instrument?.name || "我的音色"} ${customPatches.length + 1}`
-    : labState.presetName;
-  els.patchFormSummary.textContent = `${instrument?.name || "音色"} · 起音 ${formatLabValue("attack", labState.params.attack)} · 亮度 ${formatLabValue("brightness", labState.params.brightness)} · 空间 ${formatLabValue("space", labState.params.space)}`;
-  els.patchDialog.showModal();
-  window.setTimeout(() => {
-    els.patchNameInput.focus();
-    els.patchNameInput.select();
-  }, 60);
+  const instrument = INSTRUMENTS.find(item=>item.id===labState.instrument);
+  const name = labState.presetName.includes('自定义')
+    ? `${instrument?.name || '我的音色'} ${customPatches.length + 1}` : labState.presetName;
+  MeldWorkspaceUI.openEditor(els.patchDialog,{
+    eyebrow:['SAVE SOUND','CUSTOM PATCH'],
+    title:'保存这个音色',submitLabel:'保存并同步',
+    fields:[{name:'patchNameInput',label:'音色名称',value:name,maxLength:32,placeholder:'例如：雾中的电吉他'}],
+    summary:`${instrument?.name || '音色'} · 起音 ${formatLabValue('attack',labState.params.attack)} · 亮度 ${formatLabValue('brightness',labState.params.brightness)} · 空间 ${formatLabValue('space',labState.params.space)}`,
+    submit:data=>savePatchName(String(data.get('patchNameInput')).trim()),
+  });
 }
 
-function handlePatchFormSubmit(event) {
-  event.preventDefault();
-  const name = els.patchNameInput.value.trim();
-  if (!name) {
-    els.patchNameInput.focus();
-    return;
-  }
+function savePatchName(name) {
   const patch = {
     id: makeId("patch"),
     name,
@@ -737,17 +693,16 @@ function handlePatchFormSubmit(event) {
 function askDeletePatch(patchId) {
   const patch = customPatches.find((item) => item.id === patchId);
   if (!patch) return;
-  pendingDeletePatchId = patchId;
-  deleteDialogMode = "patch";
-  els.deleteDialogTitle.textContent = "移除这个音色？";
-  els.deleteDialogCopy.textContent = `「${patch.name}」会从创作台和编曲台的音色列表中移除，已保存作品中的音符不会丢失。`;
-  els.deleteDialog.showModal();
+  MeldWorkspaceUI.openConfirmation(els.deleteDialog,{
+    title:'移除这个音色？',
+    copy:`「${patch.name}」会从创作台和编曲台的音色列表中移除，已保存作品中的音符不会丢失。`,
+    confirm:()=>confirmDeletePatch(patchId),cancel:()=>{},
+  });
 }
 
-function confirmDeletePatch() {
-  const patch = customPatches.find((item) => item.id === pendingDeletePatchId);
-  const deletedPatchId = pendingDeletePatchId;
-  customPatches = customPatches.filter((item) => item.id !== pendingDeletePatchId);
+function confirmDeletePatch(deletedPatchId) {
+  const patch=customPatches.find(item=>item.id===deletedPatchId);
+  customPatches = customPatches.filter((item) => item.id !== deletedPatchId);
   if (cloudEnabled && cloudSession && deletedPatchId) {
     window.MeldCloud.deletePatch(deletedPatchId).catch((error) => {
       updateCloudState("error");
@@ -755,10 +710,9 @@ function confirmDeletePatch() {
     });
   }
   persistCustomPatches();
-  if (state.instrument === `custom:${pendingDeletePatchId}`) {
+  if (state.instrument === `custom:${deletedPatchId}`) {
     state.instrument = "piano";
   }
-  pendingDeletePatchId = null;
   els.deleteDialog.close();
   renderInstruments();
   renderMyPatches();
@@ -769,15 +723,18 @@ function confirmDeletePatch() {
 function openDeleteProjectDialog(projectId) {
   const project = projects.find((item) => item.id === projectId);
   if (!project) return;
-  pendingDeleteProjectId = projectId;
-  deleteDialogMode = "project";
-  els.deleteDialogTitle.textContent = "移除这首作品？";
-  els.deleteDialogCopy.textContent = `「${project.title}」会从${
-    cloudEnabled && cloudSession ? "你的云端作品库" : "当前浏览器"
-  }中删除，此操作无法撤销。`;
-  els.deleteDialog.showModal();
+  if(els.deleteDialog.open)return;
+  pendingDeleteProjectId=projectId;
+  MeldWorkspaceUI.openConfirmation(els.deleteDialog,{
+    title:'移除这首作品？',
+    copy:`「${project.title}」会从${cloudEnabled&&cloudSession?'你的云端作品库':'当前浏览器'}中删除，此操作无法撤销。`,
+    confirm:()=>{
+      els.deleteConfirmBtn=els.deleteDialog.querySelector('#deleteConfirmBtn');
+      return confirmDeleteProject();
+    },
+    cancel:()=>{if(pendingDeleteProjectId===projectId)pendingDeleteProjectId=null;},
+  });
 }
-
 function createLevelMeter() {
   for (let i = 0; i < 24; i += 1) {
     els.levelMeter.appendChild(document.createElement("i"));
@@ -3040,64 +2997,41 @@ function openProjectDialog(mode, projectId = null) {
     return;
   }
 
-  projectDialogMode = mode;
-  editingProjectId = projectId;
-  const project = projects.find((item) => item.id === projectId);
+  const existing=projects.find(item=>item.id===projectId);
+  const rename=mode==='rename';
+  const isArrangement=state.currentView==='arrangement';
+  const template=isArrangement?arrangement.templateMeta:null;
+  const title=existing?.title||(!rename&&template?.title)||(!rename?`未命名旋律 ${String(projects.length+1).padStart(2,'0')}`:'');
+  const instrument=getInstrumentDefinition(state.instrument);
+  const summary=rename?'只修改作品名称与备注，不会改变已保存的旋律。':[
+    template?.keyName||(state.key?getKeyLabel(state.key):'未识别调性'),
+    `${isArrangement?arrangement.tracks.reduce((sum,track)=>sum+track.notes.length,0):state.notes.length} 个音符`,
+    instrument?.name||'钢琴',`${Number(els.tempoInput.value)||84} BPM`,
+    cloudEnabled?'保存到云端账户':'保存在当前浏览器',
+  ].join(' · ');
+  MeldWorkspaceUI.openEditor(els.projectDialog,{
+    eyebrow:['SAVE PROJECT','LOCAL LIBRARY'],
+    title:rename?'重命名作品':existing?'更新这首作品':'保存这段旋律',
+    submitLabel:rename?'保存作品信息':existing?'更新作品':'保存到我的作品',
+    fields:[
+      {name:'projectNameInput',label:'作品名称',value:title,maxLength:42,placeholder:'给这段旋律一个名字'},
+      {name:'projectMemoInput',label:'创作备注（可选）',value:existing?.memo||'',maxLength:140,memo:true,placeholder:'记录灵感、编曲方向或下一次想尝试的声音…'},
+    ],
+    summary,
+    submit:data=>saveProjectForm(mode,projectId,String(data.get('projectNameInput')).trim(),String(data.get('projectMemoInput')).trim()),
+  });
+}
 
+async function saveProjectForm(mode,projectId,title,memo) {
+  if(cloudEnabled&&!cloudSession){
+    openAuthDialog('login');
+    showToast(isLocalBackend()?'登录后才能保存到云端账户作品库':'登录后才能保存到云端作品库');
+    return;
+  }
   if (mode === "rename") {
-    els.projectDialogTitle.textContent = "重命名作品";
-    els.projectNameInput.value = project?.title || "";
-    els.projectMemoInput.value = project?.memo || "";
-    els.projectSubmitBtn.textContent = "保存作品信息";
-    els.projectFormSummary.textContent = "只修改作品名称与备注，不会改变已保存的旋律。";
-  } else {
-    const existing = projectId ? projects.find((item) => item.id === projectId) : null;
-    els.projectDialogTitle.textContent = existing ? "更新这首作品" : "保存这段旋律";
-    els.projectNameInput.value =
-      existing?.title || (state.currentView === "arrangement" && arrangement.templateMeta?.title) || `未命名旋律 ${String(projects.length + 1).padStart(2, "0")}`;
-    els.projectMemoInput.value = existing?.memo || "";
-    els.projectSubmitBtn.textContent = existing ? "更新作品" : "保存到我的作品";
-    const instrument = getInstrumentDefinition(state.instrument);
-    els.projectFormSummary.textContent = [
-      state.currentView === "arrangement" && arrangement.templateMeta ? arrangement.templateMeta.keyName : state.key ? getKeyLabel(state.key) : "未识别调性",
-      `${state.currentView === "arrangement" ? arrangement.tracks.reduce((sum, track) => sum + track.notes.length, 0) : state.notes.length} 个音符`,
-      instrument?.name || "钢琴",
-      `${Number(els.tempoInput.value) || 84} BPM`,
-      cloudEnabled ? (isLocalBackend()?"保存到云端账户":"保存到云端账户") : "保存在当前浏览器",
-    ].join(" · ");
-  }
-
-  els.projectDialog.showModal();
-  window.setTimeout(() => {
-    els.projectNameInput.focus();
-    els.projectNameInput.select();
-  }, 60);
-}
-
-function closeProjectDialog() {
-  els.projectDialog.close();
-  projectDialogMode = "save";
-  editingProjectId = null;
-}
-
-async function handleProjectFormSubmit(event) {
-  event.preventDefault();
-  if (cloudEnabled && !cloudSession) {
-    openAuthDialog("login");
-    showToast(isLocalBackend()?"登录后才能保存到云端账户作品库":"登录后才能保存到云端作品库");
-    return;
-  }
-  const title = els.projectNameInput.value.trim();
-  const memo = els.projectMemoInput.value.trim();
-  if (!title) {
-    els.projectNameInput.focus();
-    return;
-  }
-
-  if (projectDialogMode === "rename") {
-    const project = projects.find((item) => item.id === editingProjectId);
+    const project = projects.find((item) => item.id === projectId);
     if (!project) {
-      closeProjectDialog();
+      els.projectDialog.close();
       return;
     }
     project.title = title;
@@ -3105,13 +3039,13 @@ async function handleProjectFormSubmit(event) {
     project.updatedAt = Date.now();
     if(!(await persistProjects([project])))return;
     renderProjects();
-    closeProjectDialog();
+    els.projectDialog.close();
     showToast("作品信息已更新");
     return;
   }
 
-  const existing = editingProjectId
-    ? projects.find((project) => project.id === editingProjectId)
+  const existing = projectId
+    ? projects.find((project) => project.id === projectId)
     : null;
   const template = state.currentView === "arrangement" ? arrangement.templateMeta : null;
   const templateLead = template ? arrangement.tracks.find(track => track.id === template.leadTrackId) : null;
@@ -3153,7 +3087,7 @@ async function handleProjectFormSubmit(event) {
   if (!(await persistProjects([project]))) return;
   state.activeProjectId = project.id;
   renderProjects();
-  closeProjectDialog();
+  els.projectDialog.close();
   showToast(existing ? "作品已更新" : "已保存到「我的作品」");
 }
 
@@ -3287,10 +3221,11 @@ function askDeleteProject(projectId) {
 async function confirmDeleteProject() {
   const deletedId = pendingDeleteProjectId;
   const deleted = projects.find(project => project.id === deletedId);
-  if (!deleted || els.deleteConfirmBtn.disabled) return;
+  const confirmButton=els.deleteConfirmBtn;
+  if (!deleted || confirmButton.disabled) return;
   const session = cloudSession;
   const useCloud = cloudEnabled && Boolean(session);
-  els.deleteConfirmBtn.disabled = true;
+  confirmButton.disabled = true;
   try {
     if (useCloud) await window.MeldCloud.deleteProject(deletedId);
     if (cloudSession !== session) return;
@@ -3306,7 +3241,6 @@ async function confirmDeleteProject() {
     if (state.activeProjectId === deletedId) state.activeProjectId = null;
     if (pendingDeleteProjectId === deletedId) {
       pendingDeleteProjectId = null;
-      deleteDialogMode = "project";
       els.deleteDialog.close();
     }
     renderProjects();
@@ -3317,7 +3251,7 @@ async function confirmDeleteProject() {
       showToast(`云端删除失败：${error.message}`);
     }
   } finally {
-    els.deleteConfirmBtn.disabled = false;
+    confirmButton.disabled = false;
   }
 }
 
@@ -3361,57 +3295,25 @@ function updateCloudState(status = "signed-out") {
   }
 }
 
-function setAuthMode(mode) {
-  if(window.MeldCloud?.provider==='sites')return setEmailAuthMode(mode);
-  authMode = mode === "signup" ? "signup" : "login";
-  els.authTabs.querySelectorAll("[data-auth-mode]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.authMode === authMode);
-  });
-  els.authTitle.textContent = authMode === "signup" ? "创建 Melohum 账户" : "登录 Melohum";
-  els.authCopy.textContent =
-    authMode === "signup"
-      ? "注册后，你的作品、编曲与自定义音色会保存在云端。"
-      : "登录后，作品、编曲和自定义音色会同步到你的云端账户。";
-  els.authSubmitBtn.textContent = authMode === "signup" ? "创建账户" : "登录并同步";
-  els.authPasswordInput.autocomplete =
-    authMode === "signup" ? "new-password" : "current-password";
-  if(isLocalBackend()){els.authCopy.textContent=authMode==='signup'?'创建云端账户后，作品、草稿、音色和录音会保存在云端数据库。':'登录云端账户，继续编辑并保存你的作品与录音素材。';els.authSubmitBtn.textContent=authMode==='signup'?'创建云端账户':'登录云端账户';els.authPasswordInput.minLength=8;els.authPasswordInput.placeholder='至少 8 位字符';}
-  els.authMessage.textContent = "";
-  els.authMessage.classList.remove("success");
-}
-
 function openAuthDialog(mode = "login") {
   if (!cloudEnabled) {
     if(typeof location!=='undefined'&&location.protocol==='file:'){showToast('离线模式可直接使用内置采样；账户数据库请通过“启动Melohum.cmd”开启本机服务',5000);return;}
     showToast("请先在 cloud-config.js 中填写 Supabase 项目 URL 和 anon key");
     return;
   }
-  els.authDialog.classList.toggle("account-mode", Boolean(cloudSession));
-  els.authLogoutBtn.hidden = !cloudSession;
-  if (cloudSession) {
-    els.authTitle.textContent = isLocalBackend()?"云端账户":"云端账户";
-    els.authCopy.textContent = `已登录 ${cloudSession.user.email || '账户'}，${isLocalBackend()?'数据保存在云端数据库':'作品与音色会同步到该账户'}。`;
-  } else {
-    setAuthMode(mode);
-  }
-  if(window.MeldCloud?.provider==='sites'){
-    if(cloudSession){els.authTitle.textContent='我的云端工作台';els.authCopy.textContent=`已登录 ${cloudSession.user.email || (cloudSession.user.authMethod==='wechat'?'微信账户':'云端账户')}，作品、草稿、音色和录音将保存到你的云端账户。`;}
-    els.authTabs.hidden=Boolean(cloudSession);els.authForm.hidden=Boolean(cloudSession);
-    document.getElementById('chatgptLoginLink').hidden=Boolean(cloudSession);
-    document.getElementById('authSocial').hidden=true;
-    document.getElementById('authServiceStatus').hidden=Boolean(cloudSession)||emailAuthUI.mailConfigured;
-    refreshEmailAuthConfig();
-  }
+  const cloud=window.MeldCloud;
+  authDialog ??= MeldWorkspaceUI.mountAuthDialog(els.authDialog,document.getElementById('authInteractive'));
   renderBackendStatus();
-  els.authDialog.showModal();
+  authDialog.open(mode,{
+    provider:cloud.provider??'',page:state.currentView,account:cloudSession?.user,
+    getConfig:()=>cloud.authConfig(),sendCode:(email,purpose)=>cloud.sendCode(email,purpose),
+    submit:submitAuth,logout:logoutCloud,
+  });
 }
 
 function closeAuthDialog() {
-  els.authDialog.close();
-  els.authMessage.textContent = "";
-  els.authMessage.classList.remove("success");
+  authDialog?.close();
 }
-
 function mergeCloudItems(remoteItems, localItems, dateKey) {
   const merged = new Map();
   [...localItems, ...remoteItems].forEach((item) => {
@@ -3460,48 +3362,26 @@ async function loadCloudWorkspace() {
   }
 }
 
-async function handleAuthSubmit(event) {
-  event.preventDefault();
-  if(isLocalBackend()&&(materialLibrary.busy||workspaceSync.importing||performanceInput.recording||state.isRecording||state.isAnalyzing)){els.authMessage.textContent='请先结束当前录制或素材保存，再切换账户';return;}
-  if (!cloudEnabled) return;
-  const email = els.authEmailInput.value.trim();
-  const password = els.authPasswordInput.value;
-  if(window.MeldCloud?.provider==='sites'){
-    if(!validateEmailAuthForm())return;
-  }else if(!email||password.length<8){els.authMessage.textContent='请输入有效邮箱和至少 8 位密码';return;}
-  if(window.MeldCloud?.provider==='sites'){emailAuthUI.submitting=true;updateEmailAuthFields();}
-  els.authSubmitBtn.disabled = true;
-  els.authMessage.textContent =
-    authMode === "signup" ? "正在验证邮箱并创建账户…" : authMode === "reset" ? "正在验证并重置密码…" : "正在登录…";
-  els.authMessage.classList.remove("success");
-  try {
-    if(authMode==='reset'){
-      const result=await window.MeldCloud.resetPassword(email,password,document.getElementById('authCodeInput').value.trim());
-      setAuthMode('login');els.authPasswordInput.value='';document.getElementById('authConfirmInput').value='';els.authMessage.textContent=result.message;els.authMessage.classList.add('success');return;
-    }
-    if (authMode === "signup") {
-      const result = await window.MeldCloud.signUp(email, password,document.getElementById('authCodeInput').value.trim());
-      if (result.needsConfirmation) {
-        setAuthMode("login");
-        els.authMessage.textContent = "账户已创建，请先打开邮箱完成验证，再回来登录。";
-        els.authMessage.classList.add("success");
-        return;
-      }
-      cloudSession = result.session;
-    } else {
-      cloudSession = await window.MeldCloud.signIn(email, password);
-    }
-    await loadCloudWorkspace();
-    closeAuthDialog();
-    showToast(isLocalBackend()?"已连接云端数据库，账户数据已读取":"已连接云端，作品与音色同步完成");
-  } catch (error) {
-    els.authMessage.textContent = error.message || "登录失败，请稍后重试";
-  } finally {
-    els.authSubmitBtn.disabled = false;
-    if(window.MeldCloud?.provider==='sites'){emailAuthUI.submitting=false;updateEmailAuthFields();}
+async function submitAuth(mode,email,password,code) {
+  if(isLocalBackend()&&(materialLibrary.busy||workspaceSync.importing||performanceInput.recording||state.isRecording||state.isAnalyzing))
+    throw new Error('请先结束当前录制或素材保存，再切换账户');
+  if(!cloudEnabled)return;
+  const cloud=window.MeldCloud;
+  if(mode==='reset'){
+    const result=await cloud.resetPassword(email,password,code);
+    return result.message;
   }
+  if(mode==='signup'){
+    const result=await cloud.signUp(email,password,code);
+    if(result.needsConfirmation)return '账户已创建，请先打开邮箱完成验证，再回来登录。';
+    cloudSession=result.session;
+  }else{
+    cloudSession=await cloud.signIn(email,password);
+  }
+  await loadCloudWorkspace();
+  closeAuthDialog();
+  showToast(isLocalBackend()?'已连接云端数据库，账户数据已读取':'已连接云端，作品与音色同步完成');
 }
-
 async function logoutCloud() {
   if(isLocalBackend()&&(materialLibrary.busy||workspaceSync.importing||performanceInput.recording||state.isRecording||state.isAnalyzing)){showToast('请先结束当前录制或素材保存，再退出');return;}
   if(isLocalBackend()){try{await flushBackendWorkspace();await window.MeldCloud.flush();}catch(error){cacheBackendCollection('projects',projects);cacheBackendCollection('patches',customPatches);showToast('部分修改未同步，已保留本机恢复数据：'+error.message);}}
@@ -4438,92 +4318,58 @@ function renderArrangement() {
 
 let trackInstrumentPicker = null;
 
-function renderTrackInstrumentChoices() {
-  const picker = trackInstrumentPicker;
-  if (!picker || picker.busy) return;
-  const query = els.trackInstrumentSearch.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const current = picker.track?.instrument;
-  const instruments = getAllInstrumentDefinitions().filter(instrument => {
-    const base = instrument.baseInstrument || instrument.id;
-    const kind = instrument.custom ? "我的音色" : instrument.dx7 ? "DX7 FM" :
-      isSampledInstrument(base) ? "真实采样" : "合成";
-    const haystack = [instrument.name, instrument.en, instrument.id, instrument.desc, kind].join(" ").toLowerCase();
-    return query.every(term => haystack.includes(term));
-  });
-  const index = instruments.findIndex(instrument => instrument.id === current);
-  if (index > 0) instruments.unshift(...instruments.splice(index, 1));
-  MeldWorkspaceUI.controls.renderTrackInstrumentChoices(els.trackInstrumentChoices,instruments,current);
-  els.trackInstrumentStatus.textContent = instruments.length ? "" : "没有找到匹配的音色。";
-}
-
 function openTrackDialog(track = null, opener = null) {
-  if (els.trackDialog.open || performanceInput.recording || performanceInput.preparing) return;
-  trackInstrumentPicker = { track, opener, busy: false };
-  els.trackDialogTitle.textContent = track ? "更换音色" : "添加一条音轨";
-  const hasAudio = Boolean(track?.audioClips?.length);
-  els.trackDialogCopy.textContent = track
-    ? `「${track.name}」当前音色：${getInstrumentDefinition(track.instrument).name}。` +
-      (hasAudio ? "新音色用于本轨音符和之后的键盘录制，原声音频照常播放。" : "选择后应用于这条音轨的现有音符。")
-    : "选一个音色，为新音轨录制或填写音符。";
-  els.trackInstrumentSearch.value = "";
-  els.trackInstrumentSearch.disabled = false;
-  renderTrackInstrumentChoices();
-  els.trackDialog.showModal();
+  if(els.trackDialog.open||performanceInput.recording||performanceInput.preparing)return;
+  const picker={track};
+  trackInstrumentPicker=picker;
+  const items=getAllInstrumentDefinitions().map(instrument=>{
+    const base=instrument.baseInstrument||instrument.id;
+    const kind=instrument.custom?'我的音色':instrument.dx7?'DX7 FM':isSampledInstrument(base)?'真实采样':'合成';
+    return {...instrument,search:[instrument.name,instrument.en,instrument.id,instrument.desc,kind].join(' ').toLowerCase()};
+  });
+  const copy=track
+    ? `「${track.name}」当前音色：${getInstrumentDefinition(track.instrument).name}。`+
+      (track.audioClips?.length?'新音色用于本轨音符和之后的键盘录制，原声音频照常播放。':'选择后应用于这条音轨的现有音符。')
+    : '选一个音色，为新音轨录制或填写音符。';
+  MeldWorkspaceUI.openInstrumentPicker(els.trackDialog,{
+    title:track?'更换音色':'添加一条音轨',copy,items,current:track?.instrument,
+    select:id=>chooseTrackInstrument(picker,id),
+    onClose:()=>{
+      if(trackInstrumentPicker!==picker)return;
+      trackInstrumentPicker=null;
+      const replacement=track&&[...els.arrangementTrackHeaders.querySelectorAll('[data-track-timbre]')]
+        .find(button=>button.dataset.trackTimbre===track.id);
+      (opener?.isConnected?opener:replacement||els.addTrackBtn)?.focus({preventScroll:true});
+    },
+  });
 }
 
-async function chooseTrackInstrument(id) {
-  const picker = trackInstrumentPicker;
-  if (!picker || picker.busy || performanceInput.recording || performanceInput.preparing) return;
-  const instrument = getAllInstrumentDefinitions().find(item => item.id === id);
-  if (!instrument) return;
-  const track = picker.track;
-  if (!track) {
-    addArrangementTrack(id);
-    return;
-  }
-  if (!arrangement.tracks.includes(track)) {
-    els.trackInstrumentStatus.textContent = "这条音轨已不在当前编曲。";
-    return;
-  }
-  if (track.instrument === id) {
-    els.trackDialog.close();
-    return;
-  }
+async function chooseTrackInstrument(picker,id) {
+  if(trackInstrumentPicker!==picker||performanceInput.recording||performanceInput.preparing)return;
+  const instrument=getAllInstrumentDefinitions().find(item=>item.id===id);
+  if(!instrument)return;
+  const track=picker.track;
+  if(!track){addArrangementTrack(id);return;}
+  if(!arrangement.tracks.includes(track))return '这条音轨已不在当前编曲。';
+  if(track.instrument===id){els.trackDialog.close();return;}
 
-  const previous = track.instrument;
-  const base = instrument.baseInstrument || instrument.id;
-  picker.busy = true;
-  els.trackInstrumentSearch.disabled = true;
-  for (const button of els.trackInstrumentChoices.querySelectorAll("button")) button.disabled = true;
-  els.trackInstrumentStatus.textContent = "正在准备「" + instrument.name + "」…";
-  try {
-    const context = getAudioContext(false);
-    if (!sampledInstrumentReady(base, context)) await prepareSampledInstrument(base, context);
-    if (trackInstrumentPicker !== picker || !els.trackDialog.open) return;
-    if (!arrangement.tracks.includes(track) || track.instrument !== previous ||
-        performanceInput.recording || performanceInput.preparing || state.currentView !== "arrangement") {
-      els.trackInstrumentStatus.textContent = "当前音轨或编曲状态已变化，请重新打开音色选择器。";
-      return;
-    }
-    const playing = arrangement.isPlaying || arrangement.loadingAudio;
-    const position = arrangement.playhead;
-    if (playing) stopArrangementPlayback(false);
-    changePerformanceInstrument(id, track);
-    els.trackDialog.close();
-    showToast(`「${track.name}」已切换为${instrument.name}` +
-      (track.audioClips?.length && !track.notes.length ? "，用于之后录制的音符。" : "。"));
-    if (playing) void playArrangement(position);
-  } catch {
-    if (trackInstrumentPicker === picker && els.trackDialog.open) {
-      els.trackInstrumentStatus.textContent = "音色加载失败。可重试或选择其他音色。";
-    }
-  } finally {
-    if (trackInstrumentPicker === picker && els.trackDialog.open) {
-      picker.busy = false;
-      els.trackInstrumentSearch.disabled = false;
-      for (const button of els.trackInstrumentChoices.querySelectorAll("button")) button.disabled = false;
-    }
-  }
+  const previous=track.instrument;
+  const base=instrument.baseInstrument||instrument.id;
+  const context=getAudioContext(false);
+  if(!sampledInstrumentReady(base,context))await prepareSampledInstrument(base,context);
+  if(trackInstrumentPicker!==picker||!els.trackDialog.open)return;
+  if(!arrangement.tracks.includes(track)||track.instrument!==previous||
+     performanceInput.recording||performanceInput.preparing||state.currentView!=='arrangement')
+    return '当前音轨或编曲状态已变化，请重新打开音色选择器。';
+
+  const playing=arrangement.isPlaying||arrangement.loadingAudio;
+  const position=arrangement.playhead;
+  if(playing)stopArrangementPlayback(false);
+  changePerformanceInstrument(id,track);
+  els.trackDialog.close();
+  showToast(`「${track.name}」已切换为${instrument.name}`+
+    (track.audioClips?.length&&!track.notes.length?'，用于之后录制的音符。':'。'));
+  if(playing)void playArrangement(position);
 }
 
 function addArrangementTrack(instrumentId) {
@@ -4813,17 +4659,6 @@ function setupEventListeners() {
     if (event.target === els.helpDialog) els.helpDialog.close();
   });
   els.authBtn.addEventListener("click", () => openAuthDialog("login"));
-  els.authCloseBtn.addEventListener("click", closeAuthDialog);
-  els.authCancelBtn.addEventListener("click", closeAuthDialog);
-  els.authDialog.addEventListener("click", (event) => {
-    if (event.target === els.authDialog) closeAuthDialog();
-  });
-  els.authTabs.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-auth-mode]");
-    if (button) setAuthMode(button.dataset.authMode);
-  });
-  els.authForm.addEventListener("submit", handleAuthSubmit);
-  els.authLogoutBtn.addEventListener("click", logoutCloud);
   els.tempoInput.addEventListener("change", () => {
     const bpm = Math.max(50, Math.min(160, Number(els.tempoInput.value) || 84));
     els.tempoInput.value = String(bpm);
@@ -4855,12 +4690,6 @@ function setupEventListeners() {
     switchView("studio");
     window.setTimeout(createDemoData, 120);
   });
-  els.projectForm.addEventListener("submit", handleProjectFormSubmit);
-  els.projectCancelBtn.addEventListener("click", closeProjectDialog);
-  els.projectDialogCloseBtn.addEventListener("click", closeProjectDialog);
-  els.projectDialog.addEventListener("click", (event) => {
-    if (event.target === els.projectDialog) closeProjectDialog();
-  });
   els.projectSearch.addEventListener("input", renderProjects);
   document.getElementById("projectClearFilter").addEventListener("click",()=>{
     els.projectSearch.value="";
@@ -4891,25 +4720,6 @@ function setupEventListeners() {
     if (action === "duplicate") duplicateProject(projectId);
     if (action === "delete") askDeleteProject(projectId);
   });
-  els.deleteCancelBtn.addEventListener("click", () => {
-    pendingDeleteProjectId = null;
-    pendingDeletePatchId = null;
-    deleteDialogMode = "project";
-    els.deleteDialog.close();
-  });
-  els.deleteConfirmBtn.addEventListener("click", () => {
-    if (deleteDialogMode === "patch") confirmDeletePatch();
-    else confirmDeleteProject();
-  });
-  els.deleteDialog.addEventListener("click", (event) => {
-    if (event.target === els.deleteDialog) {
-      pendingDeleteProjectId = null;
-      pendingDeletePatchId = null;
-      deleteDialogMode = "project";
-      els.deleteDialog.close();
-    }
-  });
-
   const labSliderBindings = [
     ["attack", els.attackControl],
     ["decay", els.decayControl],
@@ -4933,37 +4743,10 @@ function setupEventListeners() {
     showToast(`${instrument.name}参数已重置`);
   });
   els.labSavePresetBtn.addEventListener("click", openPatchDialog);
-  els.patchForm.addEventListener("submit", handlePatchFormSubmit);
-  els.patchCancelBtn.addEventListener("click", () => els.patchDialog.close());
-  els.patchDialogCloseBtn.addEventListener("click", () => els.patchDialog.close());
-  els.patchDialog.addEventListener("click", (event) => {
-    if (event.target === els.patchDialog) els.patchDialog.close();
-  });
   els.labArpBtn.addEventListener("click", startLabArpeggio);
   els.addTrackBtn.addEventListener("click", event => openTrackDialog(null, event.currentTarget));
   els.arrangementEmptyAddBtn.addEventListener("click", event => openTrackDialog(null, event.currentTarget));
-  els.trackDialogCloseBtn.addEventListener("click", () => els.trackDialog.close());
-  els.trackDialog.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    els.trackDialog.close();
-  });
-  els.trackDialog.addEventListener("close", () => {
-    if (els.trackDialog.open || !trackInstrumentPicker) return;
-    const { track, opener } = trackInstrumentPicker;
-    trackInstrumentPicker = null;
-    const replacement = track && [...els.arrangementTrackHeaders.querySelectorAll("[data-track-timbre]")]
-      .find(button => button.dataset.trackTimbre === track.id);
-    (replacement || opener)?.focus({ preventScroll: true });
-  });
-  els.trackDialog.addEventListener("click", (event) => {
-    if (event.target === els.trackDialog) els.trackDialog.close();
-  });
-  els.trackInstrumentSearch.addEventListener("input", renderTrackInstrumentChoices);
-  els.trackInstrumentChoices.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-track-instrument]");
-    if (button) void chooseTrackInstrument(button.dataset.trackInstrument);
-  });
+
   els.arrangePlayBtn.addEventListener("click", playArrangement);
   els.timelinePlayBtn.addEventListener("click", playArrangement);
   document.getElementById("arrangeReturnStart").addEventListener("click", () => seekArrangementTo(0));
