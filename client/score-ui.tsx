@@ -1,3 +1,6 @@
+import { useStore } from 'zustand';
+import { bindScorePan } from './score-viewport';
+import type { createScoreViewport } from './score-viewport';
 import { Fragment,useRef,useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -131,3 +134,25 @@ export function renderDegreeKeys(host:HTMLElement,select:(degree:number)=>void) 
     onClick={()=>select(degree)}>{degree}</button>));
 }
 
+
+function OriginalScoreTools({view,pages,turn,magnify,viewport}:{
+  view:ReturnType<typeof createScoreViewport>;pages:number;turn:(delta:number)=>void;magnify:(delta:number)=>void;viewport:HTMLElement;
+}) {
+  const {page,zoom}=useStore(view.store);
+  const [pan,setPan]=useState(()=>viewport.hasAttribute('data-score-pan'));
+  return <>
+    <button type="button" id="scorePrevious" aria-label="上一页" hidden={!pages} disabled={page<=1} onClick={()=>turn(-1)}>‹</button>
+    <output id="scorePageNumber" aria-label="页码" hidden={!pages}>{page} / {pages}</output>
+    <button type="button" id="scoreNext" aria-label="下一页" hidden={!pages} disabled={page>=pages} onClick={()=>turn(1)}>›</button>
+    <button type="button" id="scoreZoomOut" aria-label="缩小" disabled={zoom<=.5} onClick={()=>magnify(-.25)}>−</button>
+    <button type="button" id="scoreFit" title="重置为适应窗口" onClick={()=>magnify(0)}>{zoom===1?'适应窗口':Math.round(zoom*100)+'%'}</button>
+    <button type="button" id="scoreZoomIn" aria-label="放大原谱" disabled={zoom>=3} onClick={()=>magnify(.25)}>＋</button>
+    <button type="button" id="scoreOriginalPan" aria-pressed={pan} onClick={()=>setPan(viewport.toggleAttribute('data-score-pan'))}>拖动</button>
+  </>;
+}
+
+export function mountOriginalScoreTools(host:HTMLElement,viewport:HTMLElement,view:ReturnType<typeof createScoreViewport>,
+  turn:(delta:number)=>void,magnify:(delta:number)=>void) {
+  bindScorePan(viewport);
+  return (pages:number)=>render(host,<OriginalScoreTools {...{view,pages,turn,magnify,viewport}}/>);
+}

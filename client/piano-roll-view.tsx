@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Fragment, memo } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -92,14 +93,16 @@ function Tonic() {
   return <label>主音<select data-roll-tonic="">{names.map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>;
 }
 
-function RollView({directTonic,scene,options}: {directTonic: boolean; scene?: Scene; options?: PitchOptions}) {
+export type RollTool = typeof tools[number][0];
+function RollView({directTonic,scene,options,onTool}: {directTonic:boolean;scene?:Scene;options?:PitchOptions;onTool:(tool:RollTool)=>void}) {
+  const [tool,setTool]=useState<RollTool>('move');
   const pitches=options?.pitches??[];
   const ticks=scene?(scene.width<440?4:8):0;
   return <>
     <div className="roll-toolbar">
       <strong data-roll-title="" />
       <div className="roll-tools" role="group" aria-label="编辑工具">
-        {tools.map(([id,name])=><button key={id} type="button" data-roll-tool={id} aria-pressed={id==='move'}>{name}</button>)}
+        {tools.map(([id,name])=><button key={id} type="button" data-roll-tool={id} aria-pressed={id===tool} onClick={()=>{setTool(id);onTool(id);}}>{name}</button>)}
         <button type="button" data-roll-delete="">删除</button>
         <button type="button" data-roll-undo="">撤销</button>
         <button type="button" data-roll-redo="">重做</button>
@@ -127,7 +130,7 @@ function RollView({directTonic,scene,options}: {directTonic: boolean; scene?: Sc
     <div className="roll-ruler" aria-hidden="true">
       {scene&&Array.from({length:ticks+1},(_,i)=><span key={i}>{(scene.from+scene.duration*i/ticks).toFixed(2)}s</span>)}
     </div>
-    <div className="roll-grid" tabIndex={0} aria-label="音高滚动区域"><RollCanvas scene={scene} /></div>
+    <div className="roll-grid" data-tool={tool} tabIndex={0} aria-label="音高滚动区域"><RollCanvas scene={scene} /></div>
     <output className="roll-status" aria-live="polite" />
     <div className="roll-inspector" hidden>
       <label>音高<select data-roll-pitch="">{pitches.map(({midi,name})=><option key={midi} value={midi}>{name}</option>)}</select></label>
@@ -141,14 +144,14 @@ function RollView({directTonic,scene,options}: {directTonic: boolean; scene?: Sc
   </>;
 }
 
-export function mountRollView(host: HTMLElement,directTonic: boolean) {
+export function mountRollView(host: HTMLElement,directTonic: boolean,onTool:(tool:RollTool)=>void) {
   const root=createRoot(host);
   let options: PitchOptions | undefined;
-  flushSync(()=>root.render(<RollView directTonic={directTonic} />));
+  flushSync(()=>root.render(<RollView onTool={onTool} directTonic={directTonic} />));
   return {
     render(scene: Scene, nextOptions?: PitchOptions) {
       if(nextOptions)options=nextOptions;
-      flushSync(()=>root.render(<RollView directTonic={directTonic} scene={scene} options={options} />));
+      flushSync(()=>root.render(<RollView onTool={onTool} directTonic={directTonic} scene={scene} options={options} />));
     },
     destroy(){root.unmount();},
   };

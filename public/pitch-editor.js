@@ -163,16 +163,8 @@ function beginPitchDrag(event,index,action='move') {
 }
 function movePitchDrag(event) {
   const drag=melodyEditor.drag;if(!drag || event.pointerId!==drag.pointerId)return;
-  const g=drag.geometry,dx=event.clientX-drag.startX,dy=drag.startY-event.clientY;
-  if(drag.action==='resize') {
-    drag.note.duration=Math.min(60,Math.max(.01,editorTime(drag.original.duration+dx*g.visibleDuration/g.plotWidth)));
-  } else {
-    if(drag.action==='move'&&dx!==0)drag.note.start=editorTime(drag.original.start+dx*g.visibleDuration/g.plotWidth);
-    drag.pitchMoved ||= Math.abs(dy)>.01;
-    drag.visualMidi=Math.max(24,Math.min(96,drag.original.midi+dy*(g.highMidi-g.lowMidi)/g.plotHeight));
-    if(drag.pitchMoved)applyEditorPitch(drag.note,clampEditorPitch(drag.visualMidi,false,Math.sign(dy)));
-  }
-  if(drag.note.start!==drag.original.start || drag.note.duration!==drag.original.duration || drag.note.midi!==drag.original.midi)drag.note.manualEdited=true;
+  studioNoteEdits.moveDrag(drag,event.clientX,event.clientY,editorTime,
+    (midi,direction)=>clampEditorPitch(midi,false,direction));
   drawVisualizer(0);
 }
 function endPitchDrag(event,cancelled=false) {

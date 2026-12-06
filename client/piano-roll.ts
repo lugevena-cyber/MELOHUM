@@ -50,7 +50,7 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  let playhead=NaN;
  const directTonic=Boolean(opts.directTonic);
  host.classList.add('editable-piano-roll');
- const view=mountRollView(host,directTonic);
+ const view=mountRollView(host,directTonic,next=>{tool=next;});
  function find<T extends Element = HTMLElement>(selector: string) {
   const result = host.querySelector<T>(selector);
   if (!result) throw new Error('Missing piano-roll control: ' + selector);
@@ -133,12 +133,6 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  const blur=()=>finish(true);window.addEventListener('blur',blur);
  function add(event?: MouseEvent){if(locked())return;opts.onBegin?.();const before=snapshot(),r=windowRange(),p=event?point(event):null,start=p?r.from+(p.x-geometry.left)/geometry.width*r.duration:r.from,midi=p?(opts.lanes?[...opts.lanes].sort((a,b)=>b-a)[clamp(Math.round((p.y-geometry.top)/44),0,opts.lanes.length-1)]:geometry.high-(p.y-geometry.top)/24):(opts.defaultMidi??60);const n: PianoRollNote={midi:opts.lanes?opts.lanes.reduce((b,v)=>Math.abs(v-midi)<Math.abs(b-midi)?v:b):snapPitch(midi,opts.getKey?.()),start:clamp(start,0,opts.maxTime||7200),duration:Math.min(.5,60/(opts.getBpm?.()||84)),confidence:1,manualEdited:true};if(grid.checked){const step=60/(opts.getBpm?.()||84)/4;n.start=Math.round(n.start/step)*step;}if(opts.lanes){n.category=drumCategories[n.midi];n.name=opts.laneNames?.[n.midi]||label(n.midi);}n.start=Math.min(n.start,Math.max(0,(opts.maxTime||7200)-n.duration));model.push(n);selected=model.length-1;changed(before);render();}
  svg.addEventListener('dblclick',e=>{if(tool==='move'&&point(e).x>=geometry.left&&e.target instanceof Element&&!e.target.closest('[data-roll-index]'))add(e);});
- for(const button of host.querySelectorAll<HTMLButtonElement>('[data-roll-tool]'))button.onclick=()=>{
-  const next=button.dataset.rollTool;
-  if(next!=='move'&&next!=='draw'&&next!=='pan')return;
-  tool=next;scroller.dataset.tool=tool;
-  for(const item of host.querySelectorAll('[data-roll-tool]'))item.setAttribute('aria-pressed',String(item===button));
- };
  for(const field of [pitch,startField,durationField,slide])field.onchange=()=>{
   const note=model[selected];if(locked()||!note)return;
   const before=snapshot(),limit=opts.maxTime||7200;

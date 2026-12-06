@@ -18,8 +18,7 @@
   let loadId = 0;
   let drawingId = 0;
   let renderTask;
-  let pageNumber = 1;
-  let zoom = 1;
+  const scoreView=MeldWorkspaceUI.scoreViewport.createScoreViewport();
   let lastWidth = 0;
 
   const notation = el('scoreNotation');
@@ -39,7 +38,6 @@
   let preparing = false;
   let position = 0;
   let previewTempo;
-  let notationZoom = 1;
   const digitalHistory = MeldWorkspaceUI.createEditHistory(20);
   const readDigitalSnapshot = () => ({
     raw:scoreDocument && new XMLSerializer().serializeToString(scoreDocument),
@@ -693,7 +691,7 @@
       previewTempo = options.previewTempo;
       if (!options.preserveHistory) {
         digitalHistory.clear();
-        notationZoom = 1;
+        scoreView.resetNotation();
       }
       updateControls();
     }
@@ -1013,7 +1011,7 @@
   recognitionButton.addEventListener('click', async () => {
     if (recognitionRequest || !source || source.type === 'xml') return;
     const item = source;
-    const selectedPage = pageNumber;
+    const selectedPage = scoreView.page;
     const controller = new AbortController();
     recognitionRequest = controller;
     recognitionButton.disabled = true;
@@ -1235,20 +1233,14 @@
   async function draw() {
     if (!source) return;
     const item = source;
-    const selectedPage = pageNumber;
+    const selectedPage = scoreView.page;
     const fitWidth = viewport.clientWidth - 24;
     if (fitWidth <= 0) return;
     const ticket = ++drawingId;
     renderTask?.cancel();
     renderTask = null;
-    el('scorePageNumber').textContent = `${selectedPage} / ${item.pages}`;
-    el('scorePrevious').disabled = selectedPage <= 1;
-    el('scoreNext').disabled = selectedPage >= item.pages;
-    el('scoreZoomOut').disabled = zoom <= .5;
-    el('scoreZoomIn').disabled = zoom >= 3;
-    el('scoreFit').textContent = zoom === 1 ? '适应窗口' : `${Math.round(zoom*100)}%`;
     if (item.type === 'image') {
-      image.style.width = Math.round(Math.min(item.width, fitWidth) * zoom) + 'px';
+      image.style.width = Math.round(Math.min(item.width, fitWidth) * scoreView.zoom) + 'px';
       return;
     }
     if (item.type !== 'pdf') return;
@@ -1256,7 +1248,7 @@
       const page = await item.pdf.getPage(selectedPage);
       if (ticket !== drawingId) return;
       const base = page.getViewport({scale:1});
-      const width = fitWidth * zoom;
+      const width = fitWidth * scoreView.zoom;
       const height = width * base.height / base.width;
       const pixelRatio = Math.min(devicePixelRatio || 1, Math.sqrt(5_000_000 / (width*height)), 8192/Math.max(width,height));
       const sheet = page.getViewport({scale:width*pixelRatio/base.width});
@@ -1297,19 +1289,14 @@
       if (original === source) status(error.message, true);
     }
   });
-  el('scoreOpen').addEventListener('click',() => fileInput.click());
-  el('scoreOpenAudio').addEventListener('click',() => audioInput.click());
-  for (const input of [fileInput,audioInput]) input.addEventListener('change',async () => {
-    const file = input.files[0];
-    input.value = '';
-    if (!file) return;
-    if (input===audioInput && !/\.(mp3|wav|m4a)$/i.test(file.name)) {
+  async function importScoreFile(file,isAudio) {
+    if (isAudio && !/\.(mp3|wav|m4a)$/i.test(file.name)) {
       status('请选择 MP3、WAV 或 M4A 音频文件。',true);
       return;
     }
     audioRecognition?.abort();
     const ticket = ++loadId;
-    status(input===audioInput ? '正在导入音频…' : '正在打开文件…');
+    status(isAudio ? '正在导入音频…' : '正在打开文件…');
     try {
       const next = await loadSource(file);
       if (ticket !== loadId) { dispose(next); return; }
@@ -1324,12 +1311,12 @@
       const visual = ['image','pdf'].includes(source.type);
       el('scoreRecognition').hidden = !visual;
       el('scoreAudioImport').hidden = source.type !== 'audio';
-      pageNumber = zoom = 1;
+      scoreView.resetSource();
       viewport.scrollTop = viewport.scrollLeft = 0;
       el('scoreEmpty').hidden = source.type !== 'midi';
       el('scoreEmpty').textContent = '原始 MIDI 可从文件信息中下载。';
       el('scoreTools').hidden = !visual;
-      el('scorePrevious').hidden = el('scoreNext').hidden = el('scorePageNumber').hidden = source.type !== 'pdf';
+      updateOriginalTools(source.type === 'pdf' ? source.pages : 0);
       image.hidden = source.type !== 'image';
       if (image.hidden) image.removeAttribute('src');
       else image.src = source.url;
@@ -1349,65 +1336,44 @@
     } catch (error) {
       if (ticket === loadId) status(error.message || '无法打开此文件。',true);
     }
-  });
-  for (const [id, change] of [['scorePrevious',-1],['scoreNext',1]]) el(id).addEventListener('click',() => {
-    if (recognitionRequest) resetRecognition();
-    pageNumber = Math.min(source.pages, Math.max(1,pageNumber+change));
-    viewport.scrollTop = 0;
-    canvas.hidden = true;
+  }
+  MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpen'),fileInput,file=>void importScoreFile(file,false));
+  MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpenAudio'),audioInput,file=>void importScoreFile(file,true));
+  const updateOriginalTools=MeldWorkspaceUI.score.mountOriginalScoreTools(el('scoreTools'),viewport,scoreView,change=>{
+    if(!source?.pages)return;
+    if(recognitionRequest)resetRecognition();
+    scoreView.turn(change,source.pages);
+    viewport.scrollTop=0;
+    canvas.hidden=true;
     status('');
-    draw();
+    void draw();
+  },change=>{
+    scoreView.magnify(change);
+    void draw();
   });
-  for (const [id, change] of [['scoreZoomOut',-.25],['scoreFit',0],['scoreZoomIn',.25]]) el(id).addEventListener('click',() => {
-    zoom = change ? Math.min(3,Math.max(.5,zoom+change)) : 1;
-    draw();
-  });
+  updateOriginalTools(0);
+
   function applyNotationZoom() {
     notation.style.setProperty('--score-view-width',notation.clientWidth + 'px');
-    notation.style.setProperty('--score-view-zoom',String(notationZoom));
-    el('scoreNotationFit').textContent = notationZoom === 1 ? '适应窗口' : Math.round(notationZoom*100) + '%';
-    el('scoreNotationZoomIn').disabled = notationZoom >= 3;
-    el('scoreNotationZoomOut').disabled = notationZoom <= .5;
+    notation.style.setProperty('--score-view-zoom',String(scoreView.notationZoom));
+    el('scoreNotationFit').textContent = scoreView.notationZoom === 1 ? '适应窗口' : Math.round(scoreView.notationZoom*100) + '%';
+    el('scoreNotationZoomIn').disabled = scoreView.notationZoom >= 3;
+    el('scoreNotationZoomOut').disabled = scoreView.notationZoom <= .5;
   }
 
   for (const [id, delta] of [['scoreNotationZoomOut',-.25],['scoreNotationFit',0],['scoreNotationZoomIn',.25]]) {
     el(id).addEventListener('click',() => {
       if (notation.hidden) return;
-      const previous = notationZoom;
-      notationZoom = delta ? Math.min(3,Math.max(.5,previous+delta)) : 1;
-      const left = notation.scrollLeft * notationZoom / previous;
-      const top = notation.scrollTop * notationZoom / previous;
+      const previous = scoreView.notationZoom;
+      scoreView.magnifyNotation(delta);
+      const left = notation.scrollLeft * scoreView.notationZoom / previous;
+      const top = notation.scrollTop * scoreView.notationZoom / previous;
       applyNotationZoom();
       notation.scrollTo(delta ? left : 0,delta ? top : 0);
     });
   }
 
-  for (const [panel, button] of [[viewport,el('scoreOriginalPan')],[notation,el('scoreNotationPan')]]) {
-    let drag;
-    button.addEventListener('click',() => {
-      const active = panel.toggleAttribute('data-score-pan');
-      button.setAttribute('aria-pressed',String(active));
-    });
-    panel.addEventListener('pointerdown',event => {
-      if (!panel.hasAttribute('data-score-pan') || event.button !== 0 || drag) return;
-      const rect = panel.getBoundingClientRect();
-      if (event.clientX >= rect.left + panel.clientWidth || event.clientY >= rect.top + panel.clientHeight ||
-          event.target.closest('button,input,a,select')) return;
-      drag = {id:event.pointerId,x:event.clientX,y:event.clientY,left:panel.scrollLeft,top:panel.scrollTop};
-      panel.setPointerCapture(event.pointerId);
-      panel.setAttribute('data-score-dragging','');
-      event.preventDefault();
-    });
-    panel.addEventListener('pointermove',event => {
-      if (drag?.id !== event.pointerId) return;
-      panel.scrollTo(drag.left + drag.x - event.clientX,drag.top + drag.y - event.clientY);
-    });
-    panel.addEventListener('lostpointercapture',event => {
-      if (drag?.id !== event.pointerId) return;
-      drag = null;
-      panel.removeAttribute('data-score-dragging');
-    });
-  }
+  MeldWorkspaceUI.scoreViewport.bindScorePan(notation,el('scoreNotationPan'));
   let notationWidth = 0;
   let notationResizeTimer;
   new ResizeObserver(() => {
