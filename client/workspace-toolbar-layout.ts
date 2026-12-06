@@ -34,7 +34,7 @@ export const layouts: Record<string, ToolbarLayout> = {
   score: {
     quick: ['#scoreWrite','#scorePlay','#scoreStop','#scoreMetronome','#scoreOpenAudio'],
     groups: {
-      '文件': ['#scoreOpen','#scoreXmlExport','#scorePrint','#scoreMidi','#scoreImport'],
+      '文件': ['#scoreOpen','#scoreUndoFile','#scoreXmlExport','#scorePrint','#scoreMidi','#scoreImport'],
       '写谱': ['#scoreStaffFormat','#scoreNumberedFormat','#scoreWritingRecord','#scoreWritingRest','#scoreWritingUndo','#scoreWritingClear','#scoreCreditFonts','#scoreKeyboardPanel'],
       '识谱': ['#scoreOriginalPanel','#scoreRecognize','#scoreAudioImport','#scoreEdit'],
     },

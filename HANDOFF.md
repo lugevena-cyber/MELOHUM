@@ -1,6 +1,6 @@
-# MELOHUM v126 维护交接
+# MELOHUM v129 维护交接
 
-本文件适用于 GitHub `main` 上的 MELOHUM v126。当前项目说明见 [README](README.md)，功能源码见 [v126 提交](https://github.com/lugevena-cyber/MELOHUM/commit/13b5033db99c56d0d1bb04222767890526c4f163)。
+本文件适用于 GitHub `main` 上的 MELOHUM v129。当前项目说明见 [README](README.md)，功能源码见 [v129 提交](https://github.com/lugevena-cyber/MELOHUM/commit/c8f4531c08ff45db476bdb339413362a0a23a03d)。
 
 ## 改动与代码入口
 
@@ -10,7 +10,7 @@
 
 ## 构建和验证
 
-运行 `npm test`、`npm run build` 和 `node check-site.mjs`。v126 的 99 项自动测试通过。浏览器回归覆盖旧编曲草稿打开和保存、数字简谱播放、音高校正、撤销及 MusicXML 重新导入。
+运行 `npm test`、`npm run build` 和 `node check-site.mjs`。v129 的 99 项自动测试通过。浏览器回归覆盖旧编曲草稿打开和保存、数字简谱播放、音高校正、撤销及 MusicXML 重新导入。
 
 仓库源码版本和线上版本分别核对。发布完成后，通过实际线上页面确认其已加载该版本构建。
 

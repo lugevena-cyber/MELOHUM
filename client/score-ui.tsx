@@ -179,7 +179,7 @@ export function mountScoreImportStatus(host:HTMLElement) {
   };
   update('');
   return {
-    update,
+    update, invalidate(){generation++;},
     begin(message:string) {
       const ticket=++generation;
       update(message,false,()=>{

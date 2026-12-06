@@ -2,9 +2,9 @@
 
 ## 当前源码基线
 
-本仓库 `main` 以 **MELOHUM v126** 为基线。应用源码、构建资源、数据库迁移和测试以该分支为准。v126 包含 React 智能乐谱界面、基于 TypeScript 和 Zustand 的编曲草稿及选轨状态，以及创作台、钢琴卷帘和智能乐谱共用的撤销与重做逻辑。
+本仓库 `main` 以 **MELOHUM v129** 为基线。应用源码、构建资源、数据库迁移和测试以该分支为准。v129 包含 React 智能乐谱界面、基于 TypeScript 和 Zustand 的编曲草稿及选轨状态，以及创作台、钢琴卷帘和智能乐谱共用的撤销与重做逻辑。
 
-源码提交与生产部署分别核对。[v126 源码提交](https://github.com/lugevena-cyber/MELOHUM/commit/13b5033db99c56d0d1bb04222767890526c4f163)
+源码提交与生产部署分别核对。[v129 源码提交](https://github.com/lugevena-cyber/MELOHUM/commit/c8f4531c08ff45db476bdb339413362a0a23a03d)
 
 
 Cloudflare Worker 后端，Sites 托管 ChatGPT 登录，D1 按账户保存作品、音色、素材元数据、编曲和录音草稿、实验室设置及助手对话；R2 保存音频原件。公开浏览不需要登录，所有账户读写必须有 Sites 注入的身份。保留访客浏览器数据，可手动导入。

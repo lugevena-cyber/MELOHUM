@@ -16,6 +16,7 @@
   const xmlPreviewLimit = 36_000;
   const formats = {png:'image', jpg:'image', jpeg:'image', pdf:'pdf', xml:'xml', musicxml:'xml', mid:'midi', midi:'midi', mp3:'audio', wav:'audio', m4a:'audio'};
   let source = null;
+  let previousImport = null;
   let drawingId = 0;
   let renderTask;
   const scoreView=MeldWorkspaceUI.scoreViewport.createScoreViewport();
@@ -412,7 +413,8 @@
     }
   }
 
-  document.addEventListener('keydown',event=>{
+  MeldWorkspaceUI.editorInput.bindScoreKeyboard(keyboard,{
+    keyDown(event){
     if (!canPlayKeys(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
         (!Object.hasOwn(shortcuts,event.code) && !(writingFormat==='numbered' && /^[0-7]$/.test(event.key)))) return;
     event.preventDefault();
@@ -420,11 +422,10 @@
     if (Object.hasOwn(shortcuts,event.code)) startKey(event.code,keyboardLow+12+shortcuts[event.code]);
     else if (event.key==='0') { if(!take)appendWritten(); }
     else startKey(event.code,degreeMidi(Number(event.key)));
-  });
-  document.addEventListener('keyup',event=>endKey(event.code));
-  window.addEventListener('blur',releaseWriterKeys);
+  },
+    keyUp:event=>endKey(event.code),release:releaseWriterKeys,
 
-  keyboard.addEventListener('pointerdown',event=>{
+    start(event){
     const key = event.target.closest('button[data-midi]');
     if (!key || event.button!==0) return;
     event.preventDefault();
@@ -434,8 +435,8 @@
     const gesture = {x:event.clientX,y:event.clientY,midi:Number(key.dataset.midi),chain:Symbol()};
     gestures.set(id,gesture);
     startKey(id,gesture.midi,gesture.chain);
-  });
-  keyboard.addEventListener('pointermove',event=>{
+  },
+    move(event){
     const id = 'pointer:'+event.pointerId;
     const gesture = gestures.get(id);
     if (!gesture) return;
@@ -451,18 +452,19 @@
     }
     gesture.x = event.clientX;
     gesture.y = event.clientY;
-  });
-  for (const type of ['pointerup','pointercancel','lostpointercapture']) keyboard.addEventListener(type,event=>{
+  },
+    end(event){
     const id = 'pointer:'+event.pointerId;
     endKey(id);
     gestures.delete(id);
-  });
-  keyboard.addEventListener('click',event=>{
+  },
+    click(event){
     const key = event.target.closest('button[data-midi]');
     if (!key || event.detail) return;
     const id = Symbol();
     startKey(id,Number(key.dataset.midi));
     setTimeout(()=>endKey(id),180);
+  },
   });
 
   function updateWritePosition() {
@@ -1303,43 +1305,77 @@
     try {
       const next = await loadSource(file);
       if (!ticket.current()) { dispose(next); return; }
-      drawingId++;
-      renderTask?.cancel();
-      renderTask = null;
-      dispose(source);
-      source = next;
-      if (writing) setWriting(false);
-      previousDigital = null;
-      resetRecognition();
-      const visual = ['image','pdf'].includes(source.type);
-      el('scoreRecognition').hidden = !visual;
-      el('scoreAudioImport').hidden = source.type !== 'audio';
-      scoreView.resetSource();
-      viewport.scrollTop = viewport.scrollLeft = 0;
-      el('scoreEmpty').hidden = source.type !== 'midi';
-      el('scoreEmpty').textContent = '原始 MIDI 可从文件信息中下载。';
-      el('scoreTools').hidden = !visual;
-      updateOriginalTools(source.type === 'pdf' ? source.pages : 0);
-      image.hidden = source.type !== 'image';
-      if (image.hidden) image.removeAttribute('src');
-      else image.src = source.url;
-      canvas.hidden = true;
-      canvas.width = canvas.height = 1;
-      xmlPreview.hidden = source.type !== 'xml';
-      xmlPreview.textContent = source.raw?.slice(0,xmlPreviewLimit) || '';
-      originalAudio.pause();
-      originalAudio.hidden = source.type !== 'audio';
-      if (originalAudio.hidden) originalAudio.removeAttribute('src');
-      else originalAudio.src = source.url;
-      info();
-      el('scoreAttach').hidden = !visual;
-      showDigital(source.raw, source.file.name);
-      status(source.message || (source.type==='xml' && source.raw.length>xmlPreviewLimit ? '原文预览已截短，可下载完整原文件。' : ''));
-      await draw();
+      dispose(previousImport?.source);
+      previousImport={source,digital:writing?previousDigital:readDigitalSnapshot()};
+      await applyImportedFile(next,{raw:next.raw,name:next.file.name});
     } catch (error) {
       if (ticket.current()) status(error.message || '无法打开此文件。',true);
     }
   }
+  async function applyImportedFile(next,digital) {
+    drawingId++;
+    renderTask?.cancel();
+    renderTask=null;
+    source=next;
+    if(writing)setWriting(false);
+    previousDigital=null;
+    resetRecognition();
+    refreshUndoImport();
+    const visual = ['image','pdf'].includes(source?.type);
+    el('scoreRecognition').hidden = !visual;
+    el('scoreAudioImport').hidden = source?.type !== 'audio';
+    scoreView.resetSource();
+    viewport.scrollTop = viewport.scrollLeft = 0;
+    el('scoreEmpty').hidden = Boolean(source && source.type !== 'midi');
+    el('scoreEmpty').textContent = source ? '原始 MIDI 可从文件信息中下载。' : '支持图片、PDF、MusicXML、MIDI 和音频文件，单个文件最多 25 MB。';
+    el('scoreTools').hidden = !visual;
+    updateOriginalTools(source?.type === 'pdf' ? source.pages : 0);
+    image.hidden = source?.type !== 'image';
+    if (image.hidden) image.removeAttribute('src');
+    else image.src = source?.url;
+    canvas.hidden = true;
+    canvas.width = canvas.height = 1;
+    xmlPreview.hidden = source?.type !== 'xml';
+    xmlPreview.textContent = source?.raw?.slice(0,xmlPreviewLimit) || '';
+    originalAudio.pause();
+    originalAudio.hidden = source?.type !== 'audio';
+    if (originalAudio.hidden) originalAudio.removeAttribute('src');
+    else originalAudio.src = source?.url;
+    if(source)info();
+    else {
+      el('scoreFileInfo').hidden=true;
+      download.hidden=true;
+      download.removeAttribute('href');
+      download.removeAttribute('download');
+    }
+    el('scoreAttach').hidden = !visual;
+    const saved=digital??{raw:source?.raw,name:source?.file.name};
+    const rendering=showDigital(saved.raw,saved.name,saved.bpm,null,false,{previewTempo:saved.previewTempo});
+    status(source?.message || (source?.type==='xml' && source.raw.length>xmlPreviewLimit ? '原文预览已截短，可下载完整原文件。' : ''));
+    await Promise.all([rendering,draw()]);
+  }
+
+  function refreshUndoImport() {
+    MeldWorkspaceUI.scoreControls.mountScoreCommand(el('scoreUndoFileHost'),{
+      id:'scoreUndoFile',label:'撤销导入',run:()=>void undoFileImport(),disabled:!previousImport,
+    });
+  }
+  async function undoFileImport() {
+    if(!previousImport)return;
+    scoreImportStatus.invalidate();
+    audioRecognition?.abort();
+    const saved=previousImport;
+    const discarded=source;
+    previousImport=null;
+    try {
+      await applyImportedFile(saved.source,saved.digital);
+      if(source===saved.source)status(saved.source?'已撤销导入，已恢复上一份乐谱。':'已撤销导入。');
+    } catch (error) {
+      if(source===saved.source)status(error.message || '无法恢复上一份乐谱。',true);
+    } finally {dispose(discarded);}
+  }
+  refreshUndoImport();
+
   MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpen'),fileInput,file=>void importScoreFile(file,false));
   MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpenAudio'),audioInput,file=>void importScoreFile(file,true));
   const updateOriginalTools=MeldWorkspaceUI.score.mountOriginalScoreTools(el('scoreTools'),viewport,scoreView,change=>{

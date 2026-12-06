@@ -8,7 +8,7 @@ export function ScorePage() {
         </div>
         <div className="score-tools">
           <span id="scoreWriteHost" style={{display:"contents"}}></span>
-          <button id="scoreOpen" type="button">导入文件</button>
+          <button id="scoreOpen" type="button">导入文件</button><span id="scoreUndoFileHost" style={{display:"contents"}}></span>
         </div>
         <input id="scoreFile" type="file" accept=".png,.jpg,.jpeg,.pdf,.musicxml,.xml,.mid,.midi,.mp3,.wav,.m4a,image/png,image/jpeg,application/pdf,application/vnd.recordare.musicxml+xml,audio/midi,audio/mpeg,audio/wav,audio/mp4" hidden />
         <input id="scoreAudioFile" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" hidden />

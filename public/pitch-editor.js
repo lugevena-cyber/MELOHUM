@@ -179,18 +179,7 @@ function setupPitchEditor() {
   });
   syncPitchEditorSource();
   syncPitchEditorControls();
-  window.addEventListener('blur',()=>endPitchDrag(null,true));
-  layer.addEventListener('pointerdown',event=>{
-    const handle=event.target.closest('[data-note-index]');
-    if(handle)beginPitchDrag(event,Number(handle.dataset.noteIndex),handle.dataset.editAction);
-  });
-  layer.addEventListener('focusin',event=>{
-    const handle=event.target.closest('[data-note-index]');if(handle && !melodyEditor.drag)selectEditorNote(Number(handle.dataset.noteIndex));
-  });
-  layer.addEventListener('click',event=>{
-    const handle=event.target.closest('[data-note-index]');if(handle)selectEditorNote(Number(handle.dataset.noteIndex));
-  });
-  els.melodyCanvas.addEventListener('pointerdown',event=>{
+  function canvasDown(event){
     if(!pitchEditingAvailable() || event.button!==0)return;
     const g=melodyEditor.geometry;if(!g)return;
     if(melodyEditor.mode==='add') {const p=editorPoint(event);addEditorNote(p.start,p.midi);return;}
@@ -198,16 +187,13 @@ function setupPitchEditor() {
     const candidates=state.notes.map((note,index)=>({note,index})).filter(({note})=>x>=g.timeToX(note.start)-3 && x<=g.timeToX(note.start+note.duration)+3 && Math.abs(y-g.midiToY(editorDisplayMidi(note)))<=10);
     const hit=candidates.find(hit=>hit.index===melodyEditor.selected)||candidates[candidates.length-1];
     if(hit)beginPitchDrag(event,hit.index,'move');
-  });
-  els.melodyCanvas.addEventListener('dblclick',event=>{if(melodyEditor.mode==='add')return;const p=editorPoint(event);addEditorNote(p.start,p.midi);});
-  for(const target of [layer,els.melodyCanvas]) {
-    target.addEventListener('pointermove',movePitchDrag);
-    target.addEventListener('pointerup',event=>endPitchDrag(event));
-    target.addEventListener('pointercancel',event=>endPitchDrag(event,true));
-    target.addEventListener('lostpointercapture',event=>endPitchDrag(event,true));
   }
-  editorElement('startBlankBtn').addEventListener('click',()=>addEditorNote());
-  document.addEventListener('keydown',event=>{
+  function canvasDoubleClick(event){
+    if(melodyEditor.mode==='add')return;
+    const point=editorPoint(event);
+    addEditorNote(point.start,point.midi);
+  }
+  function shortcut(event){
     if(state.currentView!=='studio' || !pitchEditingAvailable() || event.target.closest('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open]'))return;
     if(event.key==='Escape' && melodyEditor.drag){event.preventDefault();endPitchDrag(null,true);}
     else if((event.ctrlKey||event.metaKey)&&String(event.key||'').toLowerCase()==='z'){event.preventDefault();undoEditorPitch(event.shiftKey);}
@@ -219,5 +205,10 @@ function setupPitchEditor() {
       if(event.shiftKey)note.duration=Math.max(.01,Math.round((note.duration+delta)*1000)/1000);else note.start=Math.max(0,Math.round((note.start+delta)*1000)/1000);
       note.manualEdited=true;commitEditorChange(before);
     }
+  }
+  MeldWorkspaceUI.editorInput.bindPitchEvents({
+    layer,canvas:els.melodyCanvas,blank:editorElement('startBlankBtn'),active:()=>Boolean(melodyEditor.drag),
+    begin:beginPitchDrag,select:selectEditorNote,canvasDown,canvasDoubleClick,move:movePitchDrag,
+    finish:endPitchDrag,add:()=>addEditorNote(),shortcut,
   });
 }
