@@ -53,10 +53,10 @@ export function renderLabPresetCards(host: HTMLElement, items:Array<{id:string;n
 }
 
 type ScoreKey = {midi:number; pitch:string; sharp:boolean; left?:number; shortcut?:string; caption?:string; title:string};
-export function renderScoreKeys(host: HTMLElement,keys: ScoreKey[]) {
+export function renderScoreKeys(host: HTMLElement,keys: ScoreKey[],sounding:ReadonlySet<number>=new Set()) {
   display(host,keys.map(item=><button key={item.midi} type="button" data-midi={item.midi}
     data-shortcut={item.shortcut} aria-keyshortcuts={item.shortcut} aria-label={item.pitch} title={item.title}
-    className={item.sharp?'score-black-key':'score-white-key'} style={item.sharp?{left:`${item.left}%`}:undefined}>
+    className={(item.sharp?'score-black-key':'score-white-key')+(sounding.has(item.midi)?' is-sounding':'')} style={item.sharp?{left:`${item.left}%`}:undefined}>
     {item.caption&&<span>{item.caption}</span>}
   </button>));
 }
@@ -90,13 +90,23 @@ export function renderWorks(host: HTMLElement, projects: Project[]) {
   </article>));
 }
 
-export function renderPitchNodes(host: HTMLElement,count: number) {
-  display(host,Array.from({length:count},(_,index)=><Fragment key={index}>
-    <button type="button" className="note-body-handle" data-note-index={index} data-edit-action="move" />
-    <button type="button" className="note-pitch-handle" data-note-index={index} data-edit-action="pitch">
-      <span className="pitch-handle-stem" aria-hidden="true" /><span className="pitch-handle-dot" aria-hidden="true">↕</span>
+type PitchHandle={x1:number;x2:number;y:number;hidden:boolean;selected:boolean;name:string};
+const pitchHandles=new WeakMap<HTMLElement,string>();
+export function renderPitchNodes(host:HTMLElement,notes:PitchHandle[]) {
+  const signature=JSON.stringify(notes);
+  if(pitchHandles.get(host)===signature)return;
+  pitchHandles.set(host,signature);
+  display(host,notes.map(({x1,x2,y,hidden,selected,name},index)=><Fragment key={index}>
+    <button type="button" className={`note-body-handle${selected?' selected':''}`} data-note-index={index} data-edit-action="move"
+      hidden={hidden} style={{left:x1,top:y-8,width:Math.max(8,x2-x1)}} aria-pressed={selected}
+      aria-label={`移动音符 ${index+1}：${name}，左右移动时间，上下调整音高`} title="拖动音符本体：左右移动，上下调音高"/>
+    <button type="button" className={`note-pitch-handle${selected?' selected':''}`} data-note-index={index} data-edit-action="pitch"
+      hidden={hidden} style={{left:(x1+Math.max(x1+5,x2))/2-12,top:y+9}} aria-pressed={selected}
+      aria-label={`音符 ${index+1}：${name}，上下拖动调音高`} title={`音符 ${index+1} · ${name} · 拖动手柄调音高，拖动音符本体移动`}>
+      <span className="pitch-handle-stem" aria-hidden="true"/><span className="pitch-handle-dot" aria-hidden="true">↕</span>
     </button>
-    <button type="button" className="note-length-handle" data-note-index={index} data-edit-action="resize">↔</button>
+    <button type="button" className="note-length-handle" data-note-index={index} data-edit-action="resize"
+      hidden={!selected} style={{left:Math.max(x1+8,x2)+4,top:y-9}} aria-label={`调整音符 ${index+1} 时长`}>↔</button>
   </Fragment>));
 }
 

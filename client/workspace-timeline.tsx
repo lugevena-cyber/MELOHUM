@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties,MouseEvent,KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from 'zustand';
@@ -19,11 +19,11 @@ type RulerTick = {position: number; measure: number; time: string};
 const color = (value: string)=>/^#[0-9a-f]{6}$/i.test(value)?value:'#9b8cff';
 const paint = (value: string)=>({'--track-color':color(value)} as CSSProperties);
 
-function TrackHeader({ row, index, armed, selected }: {row: TrackView; index: number; armed: boolean; selected: boolean}) {
+function TrackHeader({ row, index, armed, selected, sort }: {row: TrackView; index: number; armed: boolean; selected: boolean; sort:(id:string,delta:number)=>void}) {
   const {track,instrument}=row;
   const {id,name}=track;
   return <div className={`arrange-track-header${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
-    <button className="arrange-track-number track-order-grip" type="button" data-track-drag={id} aria-label={`上下拖动排序 ${name}`} title="拖动排序；方向键上下移动">⇅<small>{String(index+1).padStart(2,'0')}</small></button>
+    <button className="arrange-track-number track-order-grip" type="button" data-track-drag={id} onKeyDown={(event:KeyboardEvent<HTMLButtonElement>)=>{if(event.key==="ArrowUp"||event.key==="ArrowDown"){event.preventDefault();sort(id,event.key==="ArrowUp"?-1:1);}}} aria-label={`上下拖动排序 ${name}`} title="拖动排序；方向键上下移动">⇅<small>{String(index+1).padStart(2,'0')}</small></button>
     <button className="arrange-track-icon" type="button" data-track-timbre={id} aria-haspopup="dialog" aria-label={`更换 ${name} 音色`} title={`更换音色 · ${instrument.name}`} dangerouslySetInnerHTML={{__html:instrument.icon}} />
     <button className="arrange-track-copy" type="button" data-select-track="" aria-pressed={selected}>
       <strong>{name}</strong>
@@ -64,14 +64,14 @@ function Preview({notes,audio,duration}: {notes: Note[]; audio?: Clip; duration:
   return <svg className="arrange-clip-wave" viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><path d={path} vectorEffect="non-scaling-stroke" /></svg>;
 }
 
-const TrackLane = memo(function TrackLane({track,timeline,selected}: {track: Track; timeline: Timeline; selected: boolean}) {
+const TrackLane = memo(function TrackLane({track,timeline,selected,menu,click,doubleClick}: {track: Track; timeline: Timeline; selected: boolean; menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void}) {
   const {duration,baseBpm,bpm}=timeline;
   const {id,name}=track;
   const clips=track.audioClips??[];
   const items=regions(track.notes,clips,240/baseBpm,baseBpm/bpm,track.midiDrafts);
   const left=items.length?`clamp(2px, calc(${Math.max(...items.map(item=>item.end))/duration*100}% + 3px), calc(100% - 24px))`:'calc(100% - 24px)';
   const handles=<><span className="timeline-trim" data-region-edge="start" title="拖动裁剪左边" /><span className="timeline-trim" data-region-edge="end" title="拖动裁剪右边" /></>;
-  return <div className={`arrange-lane${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
+  return <div onContextMenu={menu} onClick={click} onDoubleClick={doubleClick} className={`arrange-lane${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
     {!items.length&&<div className="arrange-clip empty"><div className="arrange-clip-heading"><span>{name}</span></div><button className="arrange-fill-track" type="button" data-fill-track={id}>填入当前旋律</button></div>}
     {items.map((item,index)=>{
       const start=Math.min(item.start/duration*100,99.6),end=Math.min(item.end/duration*100,100);
@@ -103,18 +103,18 @@ type TimelineView = {
   ticks: RulerTick[];
 };
 
-export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement, selection: StoreApi<{trackId:string|null}>) {
+export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement, selection: StoreApi<{trackId:string|null}>,actions:{sort:(id:string,delta:number)=>void;menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void}) {
   const store=createStore<TimelineView>(()=>({rows:[],ticks:[]}));
   function Headers() {
     const {rows,armed}=useStore(store);
     const selected=useStore(selection,state=>state.trackId);
-    return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} armed={row.track.id===armed} selected={row.track.id===selected}/>);
+    return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} sort={actions.sort} armed={row.track.id===armed} selected={row.track.id===selected}/>);
   }
   function Lanes() {
     const {rows,scale}=useStore(store);
     const selected=useStore(selection,state=>state.trackId);
     if(!scale)return null;
-    return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} selected={selected===track.id}/>);
+    return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} menu={actions.menu} click={actions.click} doubleClick={actions.doubleClick} selected={selected===track.id}/>);
   }
   function Ruler() {
     const ticks=useStore(store,state=>state.ticks);

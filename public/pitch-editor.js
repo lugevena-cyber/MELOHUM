@@ -1,5 +1,5 @@
 // Non-destructive note editing; source samples and uploaded audio stay unchanged.
-const melodyEditor = { source:null, selected:-1, drag:null,  geometry:null, bodies:[], handles:[], ends:[], mode:'move', blank:false, rebuild:true, fieldDraft:null, scaleSnap:true,viewport:null };
+const melodyEditor = { source:null, selected:-1, drag:null,  geometry:null, mode:'move', blank:false, fieldDraft:null, scaleSnap:true,viewport:null };
 let studioNoteEdits;
 const editorElement = id => document.getElementById(id);
 function pitchLabel(midi) {
@@ -10,15 +10,15 @@ function syncPitchEditorSource() {
   if (melodyEditor.source === state.notes) return;
   melodyEditor.source=state.notes; melodyEditor.selected=-1; melodyEditor.drag=null;
   studioNoteEdits ??= MeldWorkspaceUI.createStudioNoteEdits(state);
-  studioNoteEdits.history.clear(); melodyEditor.bodies=[]; melodyEditor.handles=[]; melodyEditor.ends=[];
-  melodyEditor.viewport=null; melodyEditor.rebuild=true; melodyEditor.blank=Boolean(state.rhythmHits?.length); melodyEditor.fieldDraft=null;
-  MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),0);
+  studioNoteEdits.history.clear();
+  melodyEditor.viewport=null; melodyEditor.blank=Boolean(state.rhythmHits?.length); melodyEditor.fieldDraft=null;
+  MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),[]);
 }
 function pitchEditingAvailable() { return state.view==='pitch' && !state.isRecording && !state.isAnalyzing; }
 function editorSnapshot() { return studioNoteEdits.capture(melodyEditor.selected); }
 function restoreEditorSnapshot(snapshot) {
   melodyEditor.selected=studioNoteEdits.restore(snapshot);
-  melodyEditor.rebuild=true;
+
 }
 function commitEditorChange(before,status) {
   if (!studioNoteEdits.changed(before)) return;
@@ -45,55 +45,27 @@ function renderPitchHandles(geometry) {
   const layer=editorElement('noteHandles'), available=pitchEditingAvailable();
   layer.hidden=!available; editorElement('pitchEditor').hidden=!available;
   if(!available)return;
-  if(melodyEditor.rebuild || melodyEditor.handles.length!==state.notes.length) {
-    MeldWorkspaceUI.controls.renderPitchNodes(layer,state.notes.length);
-    melodyEditor.bodies=[...layer.querySelectorAll('[data-edit-action="move"]')];
-    melodyEditor.handles=[...layer.querySelectorAll('[data-edit-action="pitch"]')];
-    melodyEditor.ends=[...layer.querySelectorAll('[data-edit-action="resize"]')];
-    melodyEditor.rebuild=false;
-  }
   const {timeToX,midiToY,visibleDuration}=geometry;
-  state.notes.forEach((note,index)=>{
-    const body=melodyEditor.bodies[index],handle=melodyEditor.handles[index],end=melodyEditor.ends[index];
-    const x1=timeToX(note.start),x2=timeToX(Math.min(visibleDuration,note.start+note.duration));
-    handle.hidden=note.start>visibleDuration;
-    body.hidden=note.start>visibleDuration; body.style.left=`${x1}px`; body.style.top=`${midiToY(editorDisplayMidi(note))-8}px`; body.style.width=`${Math.max(8,x2-x1)}px`;
-    body.setAttribute('aria-label',`移动音符 ${index+1}：${pitchLabel(note.midi)}，左右移动时间，上下调整音高`); body.title='拖动音符本体：左右移动，上下调音高';
-    handle.style.left=`${(x1+Math.max(x1+5,x2))/2-12}px`; handle.style.top=`${midiToY(editorDisplayMidi(note))+9}px`;
-    const selected=index===melodyEditor.selected;
-    body.classList.toggle('selected',selected); body.setAttribute('aria-pressed',String(selected));
-    handle.classList.toggle('selected',selected); handle.setAttribute('aria-pressed',String(selected));
-    handle.setAttribute('aria-label',`音符 ${index+1}：${pitchLabel(note.midi)}，上下拖动调音高`);
-    handle.title=`音符 ${index+1} · ${pitchLabel(note.midi)} · 拖动手柄调音高，拖动音符本体移动`;
-    end.hidden=!selected; end.style.left=`${Math.max(x1+8,x2)+4}px`; end.style.top=`${midiToY(editorDisplayMidi(note))-9}px`;
-    end.setAttribute('aria-label',`调整音符 ${index+1} 时长`);
-  });
-  const select=editorElement('noteSelect');
-  const options=state.notes.map((note,i)=>`<option value="${i}">${i+1} · ${pitchLabel(note.midi)} · ${note.start.toFixed(2)}s</option>`).join('');
-  if(select.innerHTML!==options)select.innerHTML=options;
-  select.value=String(melodyEditor.selected);
+  MeldWorkspaceUI.controls.renderPitchNodes(layer,state.notes.map((note,index)=>({
+    x1:timeToX(note.start),x2:timeToX(Math.min(visibleDuration,note.start+note.duration)),
+    y:midiToY(editorDisplayMidi(note)),hidden:note.start>visibleDuration,selected:index===melodyEditor.selected,name:pitchLabel(note.midi),
+  })));
   els.canvasEmpty.classList.toggle('hidden',state.notes.length>0 || melodyEditor.blank);
   syncPitchEditorControls();
 }
+let renderStudioInspector;
 function syncPitchEditorControls() {
-  const note=state.notes[melodyEditor.selected],selection=editorElement('pitchSelection');
-  const text=note?`音符 ${melodyEditor.selected+1} / ${state.notes.length} · ${pitchLabel(note.midi)}`:'拖动音符移动，可与其他音符重叠';
-  if(selection.textContent!==text)selection.textContent=text;
-  editorElement('pitchDownBtn').disabled=!note || note.midi<=24;
-  editorElement('pitchUpBtn').disabled=!note || note.midi>=96;
-  editorElement('pitchDeleteBtn').disabled=!note;
-  editorElement('pitchUndoBtn').disabled=!studioNoteEdits.history.canUndo;
-  editorElement('pitchRedoBtn').disabled=!studioNoteEdits.history.canRedo;
-  const pitches=Array.from({length:73},(_,i)=>i+24).filter(midi=>isEditorScaleMidi(midi)||midi===note?.midi).map(midi=>`<option value="${midi}">${pitchLabel(midi)}${isEditorScaleMidi(midi)?'':'（原音·调外）'}</option>`).join('');if(editorElement('notePitch').innerHTML!==pitches)editorElement('notePitch').innerHTML=pitches;
-  editorElement('editorKeyTonic').value=String(state.key?.tonic??0);editorElement('editorKeyMode').value=state.key?.mode||'major';
-  const fields={noteStart:note?.start,noteDuration:note?.duration,notePitch:note?.midi};
-  for(const [id,value] of Object.entries(fields)) {
-    const field=editorElement(id); field.disabled=!note;
-    if(document.activeElement!==field)field.value=value===undefined?'':String(Math.round(value*1000)/1000);
-  }
-  editorElement('editScaleSnap').checked=melodyEditor.scaleSnap;
-  editorElement('pitchDrawBtn').setAttribute('aria-pressed',String(melodyEditor.mode==='add'));
-  editorElement('pitchDrawBtn').textContent=melodyEditor.mode==='add'?'✓ 点击画布写音符':'画笔添加';
+  if(!renderStudioInspector)return;
+  const selected=melodyEditor.selected,note=state.notes[selected];
+  renderStudioInspector({
+    selected,label:note?`音符 ${selected+1} / ${state.notes.length} · ${pitchLabel(note.midi)}`:'拖动音符移动，可与其他音符重叠',
+    notes:state.notes.map((item,i)=>({value:i,label:`${i+1} · ${pitchLabel(item.midi)} · ${item.start.toFixed(2)}s`})),
+    pitches:Array.from({length:73},(_,i)=>i+24).filter(midi=>isEditorScaleMidi(midi)||midi===note?.midi)
+      .map(midi=>({value:midi,label:pitchLabel(midi)+(isEditorScaleMidi(midi)?'':'（原音·调外）')})),
+    midi:note?.midi,start:note?.start,duration:note?.duration,tonic:state.key?.tonic??0,mode:state.key?.mode||'major',
+    snapping:melodyEditor.scaleSnap,drawing:melodyEditor.mode==='add',
+    canUndo:studioNoteEdits.history.canUndo,canRedo:studioNoteEdits.history.canRedo,
+  });
   editorElement('noteHandles').classList.toggle('drawing',melodyEditor.mode==='add');
 }
 function updatePitchEditUI(status='音符已修改 · 待保存') {
@@ -118,14 +90,14 @@ function addEditorNote(start=null,midi=null) {
   const before=editorSnapshot(),selected=state.notes[melodyEditor.selected];
   const beat=60/(Number(els.tempoInput.value)||84);
   const note={midi:clampEditorPitch(midi??selected?.midi??60),start:editorTime(start??(selected?selected.start+selected.duration:0)),duration:Math.round(beat*1000)/1000,confidence:1,manualEdited:true};
-  state.notes.push(note); melodyEditor.selected=state.notes.length-1; melodyEditor.rebuild=true;
+  state.notes.push(note); melodyEditor.selected=state.notes.length-1;
   commitEditorChange(before);
 }
 function deleteEditorNote() {
   if(!pitchEditingAvailable() || melodyEditor.selected<0 || melodyEditor.drag)return;
   stopMelodyPlayback();const before=editorSnapshot();
   state.notes.splice(melodyEditor.selected,1); melodyEditor.selected=Math.min(melodyEditor.selected,state.notes.length-1);
-  melodyEditor.rebuild=true; commitEditorChange(before);
+  commitEditorChange(before);
 }
 function changeEditorField(id,final=false) {
   const note=state.notes[melodyEditor.selected]; if(!note || !pitchEditingAvailable())return;
@@ -157,7 +129,8 @@ function beginPitchDrag(event,index,action='move') {
   event.preventDefault();stopMelodyPlayback();stopArrangementPlayback();selectEditorNote(index);
   const target=event.currentTarget,note=state.notes[index];
   melodyEditor.drag=studioNoteEdits.beginDrag(event,target,note,melodyEditor.geometry,action,editorSnapshot());
-  if(target===els.melodyCanvas)target.focus({preventScroll:true}); else (action==='move'?melodyEditor.bodies[index]:action==='resize'?melodyEditor.ends[index]:melodyEditor.handles[index]).focus({preventScroll:true});
+  if(target===els.melodyCanvas)target.focus({preventScroll:true});
+  else editorElement('noteHandles').querySelector('[data-note-index="'+index+'"][data-edit-action="'+action+'"]')?.focus({preventScroll:true});
   editorElement('noteHandles').classList.add('dragging');
 }
 function movePitchDrag(event) {
@@ -178,9 +151,7 @@ function editorPoint(event) {
 }
 function setupPitchEditor() {
   const layer=editorElement('noteHandles');
-  editorElement('editScaleSnap').checked=melodyEditor.scaleSnap;
-  editorElement('editorKeyTonic').innerHTML=['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'].map((name,i)=>`<option value="${i}">${name}</option>`).join('');
-  for(const id of ['editorKeyTonic','editorKeyMode'])editorElement(id).addEventListener('change',()=>{
+  function changeKey() {
     if(!pitchEditingAvailable()||melodyEditor.drag)return;
     syncPitchEditorSource();
     const base=MeldPianoRollCore.key({tonic:editorElement('editorKeyTonic').value,mode:editorElement('editorKeyMode').value});
@@ -192,12 +163,22 @@ function setupPitchEditor() {
     state.key={...base,manual:true,confidence:0,score:0,
       related:{tonic:(base.tonic+(major?9:3))%12,mode:major?'minor':'major'}};
     commitEditorChange(before,'调性已手动设置 · 待保存');
+  }
+  renderStudioInspector=MeldWorkspaceUI.mountStudioInspector(editorElement('studioInspectorHost'),{
+    select:selectEditorNote,key:changeKey,add:()=>addEditorNote(),remove:deleteEditorNote,step:stepEditorPitch,undo:undoEditorPitch,
+    field:(id,final)=>{
+      if(final&&id!=='notePitch'&&melodyEditor.fieldDraft?.id!==id)return;
+      changeEditorField(id,final);
+    },
+    draw:()=>{melodyEditor.mode=melodyEditor.mode==='add'?'move':'add';melodyEditor.blank=true;drawVisualizer(0);},
+    snap:active=>{
+      melodyEditor.scaleSnap=active;
+      showToast(active?'拖动后落在当前调式内；时间默认连续调整':'已明确切换为十二平均律半音编辑');
+      drawVisualizer(0);
+    },
   });
-  editorElement('editScaleSnap').addEventListener('change',event=>{
-    melodyEditor.scaleSnap=event.target.checked;
-    showToast(melodyEditor.scaleSnap?'拖动后落在当前调式内；时间默认连续调整':'已明确切换为十二平均律半音编辑');drawVisualizer(0);
-  });
-  editorElement('notePitch').innerHTML=Array.from({length:73},(_,i)=>`<option value="${i+24}">${pitchLabel(i+24)}</option>`).join('');
+  syncPitchEditorSource();
+  syncPitchEditorControls();
   window.addEventListener('blur',()=>endPitchDrag(null,true));
   layer.addEventListener('pointerdown',event=>{
     const handle=event.target.closest('[data-note-index]');
@@ -225,20 +206,7 @@ function setupPitchEditor() {
     target.addEventListener('pointercancel',event=>endPitchDrag(event,true));
     target.addEventListener('lostpointercapture',event=>endPitchDrag(event,true));
   }
-  editorElement('pitchDownBtn').addEventListener('click',()=>stepEditorPitch(-1));
-  editorElement('pitchUpBtn').addEventListener('click',()=>stepEditorPitch(1));
-  editorElement('pitchUndoBtn').addEventListener('click',()=>undoEditorPitch());
-  editorElement('pitchRedoBtn').addEventListener('click',()=>undoEditorPitch(true));
-  editorElement('pitchDeleteBtn').addEventListener('click',deleteEditorNote);
-  editorElement('pitchAddBtn').addEventListener('click',()=>addEditorNote());
-  editorElement('pitchDrawBtn').addEventListener('click',()=>{melodyEditor.mode=melodyEditor.mode==='add'?'move':'add';melodyEditor.blank=true;drawVisualizer(0);});
   editorElement('startBlankBtn').addEventListener('click',()=>addEditorNote());
-  editorElement('noteSelect').addEventListener('change',event=>selectEditorNote(Number(event.target.value)));
-  for(const id of ['noteStart','noteDuration','notePitch']) {
-    editorElement(id).addEventListener('input',()=>changeEditorField(id));
-    editorElement(id).addEventListener('change',()=>changeEditorField(id,true));
-    editorElement(id).addEventListener('blur',()=>{if(melodyEditor.fieldDraft?.id===id)changeEditorField(id,true);});
-  }
   document.addEventListener('keydown',event=>{
     if(state.currentView!=='studio' || !pitchEditingAvailable() || event.target.closest('input,textarea,select,[contenteditable=true]') || document.querySelector('dialog[open]'))return;
     if(event.key==='Escape' && melodyEditor.drag){event.preventDefault();endPitchDrag(null,true);}

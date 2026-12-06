@@ -22,7 +22,7 @@
   let lastWidth = 0;
 
   const notation = el('scoreNotation');
-  const playButton = el('scorePlay');
+  MeldWorkspaceUI.scoreControls.mountScorePreferences(el('scorePreferencesHost'),changePlaybackPreference);
   const rate = () => Number(el('scoreRate').value);
   const transpose = () => Math.max(-12, Math.min(12, Math.trunc(Number(el('scoreTranspose').value) || 0)));
   let scoreModule;
@@ -140,12 +140,14 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  el('scoreXmlExport').addEventListener('click', () => {
+  function exportXml() {
     downloadDigital(new XMLSerializer().serializeToString(scoreDocument), '.musicxml', 'application/vnd.recordare.musicxml+xml');
-  });
+  }
 
   const writer = MeldScoreWriter.create();
-  const writeButton = el('scoreWrite');
+  MeldWorkspaceUI.scoreControls.mountScoreWritingFields(el('scoreWritingFields'),{
+    metadata:()=>renderWrittenScore(),key:()=>{renderKeyboard();renderWrittenScore();},position:updateWritePosition,meter:updateWriterMeter,
+  });
   const titleInput = el('scoreWritingTitle');
   const composerInput = el('scoreWritingComposer');
   const lyricistInput = el('scoreWritingLyricist');
@@ -161,13 +163,12 @@
   const handInput = el('scoreWritingHand');
   const lengthInput = el('scoreWritingLength');
   const keyboard = el('scoreKeyboard');
-  const keyboardKeys = new Map();
+  let keyboardKeys=[],lastHighlight='';
   let writing = false;
   let previousDigital;
   let keyboardLow = 48;
 
 
-  const formatButtons = {staff:el('scoreStaffFormat'),numbered:el('scoreNumberedFormat')};
   const degreeKeys = el('scoreDegreeKeys');
   const scoreFonts = {
     kai:'KaiTi, STKaiti, SimSun, "Songti SC", serif',
@@ -218,7 +219,10 @@
         if (note.end > seconds) keys.add(note.midi + shift);
       }
     }
-    for (const [midi, button] of keyboardKeys) button.classList.toggle('is-sounding',keys.has(midi));
+    const signature=[...keys].sort((a,b)=>a-b).join(',');
+    if(signature===lastHighlight)return;
+    lastHighlight=signature;
+    MeldWorkspaceUI.controls.renderScoreKeys(keyboard,keyboardKeys,keys);
   }
 
   function renderKeyboard() {
@@ -233,9 +237,7 @@
       const caption=pitch.startsWith('C')&&!sharp?[pitch,chord].filter(Boolean).join(' · '):chord;
       keys.push({midi,pitch,sharp,left,shortcut,caption,title:caption?[pitch,chord].filter(Boolean).join(' · '):pitch});
     }
-    MeldWorkspaceUI.controls.renderScoreKeys(keyboard,keys);
-    keyboardKeys.clear();
-    for(const button of keyboard.querySelectorAll('[data-midi]'))keyboardKeys.set(Number(button.dataset.midi),button);
+    keyboardKeys=keys;lastHighlight=null;
     el('scoreKeyboardRange').textContent = MeldScoreWriter.pitch(keyboardLow)+'–'+MeldScoreWriter.pitch(keyboardLow+35);
     el('scoreKeyboardLower').disabled = keyboardLow <= 12;
     el('scoreKeyboardRaise').disabled = keyboardLow >= 84;
@@ -245,14 +247,12 @@
   const heldKeys = new Map();
   const gestures = new Map();
   const shortcuts = {KeyA:0,KeyW:1,KeyS:2,KeyE:3,KeyD:4,KeyF:5,KeyT:6,KeyG:7,KeyY:8,KeyH:9,KeyU:10,KeyJ:11,KeyK:12};
-  const recordButton = el('scoreWritingRecord');
   const beatsInput = el('scoreWritingBeats');
   const unitInput = el('scoreWritingUnit');
   const tempoInput = el('scoreWritingTempo');
   let settings = [4,4,96];
   let take;
   let queuedRender = 0;
-  const metronomeButton = el('scoreMetronome');
   let metronomeEnabled = false;
   let metronome;
   let metronomeRevision = 0;
@@ -320,12 +320,10 @@
   }
   function setScoreMetronome(active) {
     metronomeEnabled = active;
-    metronomeButton.setAttribute('aria-pressed',String(active));
-    el('scoreNotationMetronome').setAttribute('aria-pressed',String(active));
+    renderMode(writing,metronomeEnabled);
+    renderTransportState();
     refreshScoreMetronome();
   }
-  metronomeButton.addEventListener('click',()=>setScoreMetronome(!metronomeEnabled));
-  el('scoreNotationMetronome').addEventListener('click',()=>setScoreMetronome(!metronomeEnabled));
 
   function canPlayKeys(event) {
     return writing && !el('scoreView').hidden && !document.querySelector('dialog[open]') &&
@@ -374,9 +372,8 @@
   }
 
   function updateRecordingControls() {
-    recordButton.textContent = take ? '■ 停止录制' : '● 实时录制';
-    recordButton.setAttribute('aria-pressed',String(Boolean(take)));
-    for (const input of [handInput,beatsInput,unitInput,tempoInput,lengthInput,titleInput,composerInput,lyricistInput,expressionInput,keyInput,instrumentInput,el('scoreWritingRest')]) input.disabled = Boolean(take);
+    renderWriterControls(Boolean(take),writingFormat);
+    for (const input of [handInput,beatsInput,unitInput,tempoInput,lengthInput,titleInput,composerInput,lyricistInput,expressionInput,keyInput,instrumentInput]) input.disabled = Boolean(take);
     updateWritePosition();
     updateControls();
   }
@@ -393,17 +390,16 @@
     if (render) renderWrittenScore();
   }
 
-  recordButton.addEventListener('click',()=>{
+  function toggleTake() {
     if (take) {finishTake();return;}
     releaseWriterKeys();
     stopTransport();
     take = {hand:handInput.value,start:null,notes:[]};
     updateRecordingControls();
     status('等待第一个音 · 开始弹奏后计时，再点「停止录制」。');
-    recordButton.blur();
-  });
+  }
 
-  for (const input of [beatsInput,unitInput,tempoInput]) input.addEventListener('change',()=>{
+  function updateWriterMeter() {
     const next = [Number(beatsInput.value),Number(unitInput.value),Number(tempoInput.value)];
     if (writer.configure(...next)) {
       settings = next;
@@ -414,7 +410,7 @@
       [beatsInput.value,unitInput.value,tempoInput.value] = settings;
       status('请选择有效拍号和 30–300 BPM，且乐谱总长需在 128 小节以内。',true);
     }
-  });
+  }
 
   document.addEventListener('keydown',event=>{
     if (!canPlayKeys(event) || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.isComposing ||
@@ -472,11 +468,10 @@
   function updateWritePosition() {
     const ticks = writer.position(handInput.value);
     const bar = writer.barLength();
-    el('scoreWritingPosition').textContent = MeldScoreWriter.handNames[handInput.value]+' · 第 '+(Math.floor(ticks/bar)+1)+' 小节 · 第 '+(ticks%bar/writer.beatLength()+1)+' 拍';
-    const undoButton = el('scoreWritingUndo');
-    undoButton.disabled = Boolean(take) || !writer.hasHistory();
-    undoButton.textContent = writer.lastActionCleared() ? '撤销删除' : '撤销录入';
-    el('scoreWritingClear').disabled = Boolean(take) || !writer.hasEntries();
+    renderWritingActions({
+      position:MeldScoreWriter.handNames[handInput.value]+' · 第 '+(Math.floor(ticks/bar)+1)+' 小节 · 第 '+(ticks%bar/writer.beatLength()+1)+' 拍',
+      recording:Boolean(take),canUndo:!take&&writer.hasHistory(),canClear:!take&&writer.hasEntries(),cleared:writer.lastActionCleared(),
+    });
   }
 
   function renderWrittenScore(keepTransport = false) {
@@ -498,30 +493,31 @@
       queuedRender = 0;
     }
     writing = active;
+    renderMode(writing,metronomeEnabled);
     el('scoreView').toggleAttribute('data-writing',active);
     el('scoreOriginalPanel').hidden = active;
     el('scoreWritingTools').hidden = !active;
     el('scoreKeyboardPanel').hidden = !active;
-    writeButton.setAttribute('aria-pressed',String(active));
-    writeButton.textContent=active?'返回原谱':'写乐谱';
     el('scoreFormat').hidden=!active;
     el('scoreCreditFonts').hidden=!active;
     updateWritingFormat();
   }
 
   function updateWritingFormat() {
-    for (const [format,button] of Object.entries(formatButtons)) button.setAttribute('aria-pressed',String(writingFormat===format));
+    renderWriterControls(Boolean(take),writingFormat);
     const numbered = writing && writingFormat==='numbered';
     degreeKeys.hidden=!numbered;
   }
 
-  for (const [format,button] of Object.entries(formatButtons)) button.addEventListener('click',()=>{
+  function changeWritingFormat(format) {
     if (writingFormat===format) return;
     writingFormat=format;
     updateWritingFormat();
     renderWrittenScore(Boolean(scoreDocument) && !queuedRender);
-  });
-  writeButton.addEventListener('click',()=>{
+  }
+  const renderWriterControls=MeldWorkspaceUI.scoreControls.mountScoreWriterControls(el('scoreRecordHost'),el('scoreFormat'),toggleTake,changeWritingFormat);
+  renderWriterControls(false,writingFormat);
+  function toggleWriting() {
     if (writing) {
       setWriting(false);
       const saved = previousDigital;
@@ -537,7 +533,11 @@
     setWriting(true);
     renderKeyboard();
     renderWrittenScore();
+  }
+  const renderMode=MeldWorkspaceUI.scoreControls.mountScoreMode(el('scoreWriteHost'),el('scoreMetroHost'),{
+    write:toggleWriting,metro:()=>setScoreMetronome(!metronomeEnabled),
   });
+  renderMode(writing,metronomeEnabled);
 
   function appendWritten(midi = null) {
     if (!writer.append(handInput.value,Number(lengthInput.value)*2,midi)) {
@@ -551,16 +551,15 @@
       if (writing) renderWrittenScore();
     });
   }
-  el('scoreWritingRest').addEventListener('click', () => appendWritten());
-  el('scoreWritingClear').addEventListener('click', () => {
+  function clearWrittenScore() {
     if (take || !writer.clear()) return;
     releaseWriterKeys();
     cancelAnimationFrame(queuedRender);
     queuedRender = 0;
     status('全曲音符和休止符已清空。点击「撤销删除」可恢复。');
     renderWrittenScore();
-  });
-  el('scoreWritingUndo').addEventListener('click', () => {
+  }
+  function undoWrittenScore() {
     const hand = writer.undo();
     if (hand === null) {
       status('当前拍号下恢复会超过 128 小节。请调回原拍号后再撤销删除。',true);
@@ -569,13 +568,11 @@
     if (hand && hand !== 'score') handInput.value = hand;
     status(hand === 'score' ? '已恢复全曲。' : '');
     renderWrittenScore();
+  }
+  const renderWritingActions=MeldWorkspaceUI.scoreControls.mountScoreWritingActions(el('scoreWritingActions'),{
+    rest:()=>appendWritten(),clear:clearWrittenScore,undo:undoWrittenScore,
   });
-  for (const input of [handInput,lengthInput]) input.addEventListener('change',updateWritePosition);
-  for (const input of [titleInput,composerInput,lyricistInput,expressionInput]) input.addEventListener('change',renderWrittenScore);
-  keyInput.addEventListener('change',()=>{
-    renderKeyboard();
-    renderWrittenScore();
-  });
+  updateWritePosition();
   for (const [id, delta] of [['scoreKeyboardLower',-12],['scoreKeyboardRaise',12]]) {
     el(id).addEventListener('click', () => {
       keyboardLow = Math.max(12,Math.min(84,keyboardLow+delta));
@@ -598,13 +595,7 @@
 
   function updateControls() {
     const playable = Boolean(score?.events?.length);
-    playButton.disabled = !playable || Boolean(take);
-    playButton.textContent = playback || preparing ? '暂停' : '播放';
-    el('scoreStop').disabled = !(playback || preparing || position);
-    el('scoreNotationPlay').disabled = playButton.disabled;
-    el('scoreNotationPlay').textContent = playButton.textContent;
-    el('scoreNotationStop').disabled = el('scoreStop').disabled;
-    el('scoreNotationMetronome').disabled = !playable;
+    renderTransportState();
     el('scoreMidi').disabled = !playable || Boolean(take);
     el('scoreImport').disabled = !playable || Boolean(take);
     el('scorePrint').disabled = !scoreDocument || Boolean(take);
@@ -866,17 +857,23 @@
     }
   }
 
-  playButton.addEventListener('click', () => playback || preparing ? stopTransport(false) : startTransport());
+  const renderTransport=MeldWorkspaceUI.scoreControls.mountScoreTransport(el('scoreTransportHost'),el('scoreNotationTransportHost'),{
+    play:()=>playback||preparing?stopTransport(false):startTransport(),
+    stop:()=>stopTransport(),metronome:()=>setScoreMetronome(!metronomeEnabled),
+  });
+  function renderTransportState(){
+    const playable=Boolean(score?.events?.length);
+    renderTransport({playing:Boolean(playback||preparing),canPlay:playable&&!take,canStop:Boolean(playback||preparing||position),
+      metronome:metronomeEnabled,playable});
+  }
+  renderTransportState();
   originalAudio.addEventListener('play',()=>stopTransport(false));
-  el('scoreStop').addEventListener('click', () => stopTransport());
-  el('scoreTempo').addEventListener('change', readPlaybackScore);
-  el('scoreNotationPlay').addEventListener('click', () => playButton.click());
-  el('scoreNotationStop').addEventListener('click', () => el('scoreStop').click());
+  el('scoreTempo').addEventListener('change',readPlaybackScore);
   el('scorePreviewTempo').addEventListener('change', event => {
     el('scoreTempo').value = event.target.value;
     readPlaybackScore();
   });
-  for (const id of ['scoreRate','scoreTranspose','scoreInstrument']) el(id).addEventListener('change', () => {
+  function changePlaybackPreference(id) {
     if (writing && id==='scoreInstrument') {
       releaseWriterKeys();
       renderWrittenScore();
@@ -885,11 +882,11 @@
     const wasPlaying = playback || preparing;
     stopTransport(false);
     if (wasPlaying) startTransport();
-  });
-  el('scoreMidi').addEventListener('click', () => {
+  }
+  function exportMidi() {
     downloadDigital(scoreModule.scoreMidi(score, 1, transpose()), '.mid', 'audio/midi');
-  });
-  el('scoreImport').addEventListener('click', () => {
+  }
+  function importToArrangement() {
     if (layoutLocked()) { playbackStatus('请先结束编曲台正在进行的录制。'); return; }
     const instrument = el('scoreInstrument').value;
     const tuning = transpose();
@@ -907,8 +904,8 @@
     switchView('arrangement');
     renderArrangement();
     showToast('已加入 ' + tracks.length + ' 条乐谱音轨');
-  });
-  el('scorePrint').addEventListener('click', () => {
+  }
+  function printScore() {
     stopTransport();
     const sheets = Array.from(notation.querySelectorAll('svg')).filter(svg => !svg.parentElement.closest('svg'));
     const numbered = notation.querySelector('.score-numbered');
@@ -945,23 +942,25 @@
       frame.contentWindow.focus();
       frame.contentWindow.print();
     } finally { frame.remove(); }
-  });
+  }
 
-  const recognitionButton = el('scoreRecognize');
   const recognitionNotes = el('scoreRecognitionNotes');
   let recognitionRequest;
 
-  function recognitionStatus(message, failed = false) {
-    const output = el('scoreRecognitionStatus');
-    output.textContent = message;
-    output.hidden = !message;
-    output.toggleAttribute('data-error', failed);
+  let recognitionMessage='',recognitionFailed=false;
+  const renderRecognition=MeldWorkspaceUI.scoreControls.mountScoreRecognition(el('scoreRecognizeHost'),()=>void recognizePage(),()=>{
+    resetRecognition();
+    recognitionStatus('已取消识别。');
+  });
+  function recognitionStatus(message,failed=false){
+    recognitionMessage=message;recognitionFailed=failed;
+    renderRecognition({busy:Boolean(recognitionRequest),message,failed});
   }
+  recognitionStatus('');
 
   function resetRecognition() {
     recognitionRequest?.abort();
     recognitionRequest = null;
-    recognitionButton.disabled = false;
     MeldWorkspaceUI.score.renderScoreWarnings(recognitionNotes,[]);
     recognitionStatus('');
   }
@@ -1008,13 +1007,12 @@
     throw Error('这一页的图像过大，请裁切到密集谱段后再识别。');
   }
 
-  recognitionButton.addEventListener('click', async () => {
+  async function recognizePage() {
     if (recognitionRequest || !source || source.type === 'xml') return;
     const item = source;
     const selectedPage = scoreView.page;
     const controller = new AbortController();
     recognitionRequest = controller;
-    recognitionButton.disabled = true;
     recognitionStatus('正在识别第 '+selectedPage+' 页…');
     const format = el('scoreRecognitionType').value;
     try {
@@ -1039,11 +1037,10 @@
     } finally {
       if (recognitionRequest === controller) {
         recognitionRequest = null;
-        recognitionButton.disabled = false;
+        recognitionStatus(recognitionMessage,recognitionFailed);
       }
     }
-  });
-
+  }
   function status(message,error=false) {
     scoreImportStatus.update(message,error);
   }
@@ -1095,25 +1092,37 @@
     return new XMLSerializer().serializeToString(result);
   }
 
-  el('scoreAudioRecognize').addEventListener('click',async()=>{
+  let audioMessage='',audioFailed=false;
+  const renderAudioRecognition=MeldWorkspaceUI.scoreControls.mountScoreRecognition(el('scoreAudioRecognizeHost'),()=>void recognizeAudio(),()=>{
+    audioRecognition?.abort();
+    audioRecognition=null;
+    audioStatus('已取消识别。');
+  },true);
+  function audioStatus(message,error=false){
+    audioMessage=message;audioFailed=error;
+    renderAudioRecognition({message,failed:error,busy:Boolean(audioRecognition)});
+  }
+  audioStatus('');
+
+  async function recognizeAudio() {
     if (source?.type!=='audio' || audioRecognition) return;
     const bpm = Number(el('scoreAudioBpm').value);
-    if (!Number.isInteger(bpm) || bpm < 30 || bpm > 300) {status('请输入 30–300 BPM 的排谱速度。',true);return;}
+    if (!Number.isInteger(bpm) || bpm < 30 || bpm > 300) {audioStatus('请输入 30–300 BPM 的排谱速度。',true);return;}
     const item = source;
     const controller = new AbortController();
     audioRecognition = controller;
-    el('scoreAudioRecognize').disabled = true;
+
     const current = () => item===source && !controller.signal.aborted;
     originalAudio.pause();
-    status('正在读取音频…');
+    audioStatus('正在读取音频…');
     try {
       const audio = await decodeStudioUpload(getAudioContext(false),item.file,false);
       if (!current()) return;
       const duration = Math.min(45,audio.duration);
       if (duration < .25) throw Error('请使用至少 0.25 秒的录音。');
-      status('正在加载音符识别模型…');
+      audioStatus('正在加载音符识别模型…');
       const result = await transcribeLocalMix(audio,duration,el('scoreAudioMode').value==='quick',controller.signal,({progress})=>{
-        if (current()) status('正在识别音符 · '+progress+'%');
+        if (current()) audioStatus('正在识别音符 · '+progress+'%');
       });
       if (!current()) return;
       const groups = result.groups.map(group=>({...group,notes:group.notes.map(note=>({
@@ -1121,18 +1130,17 @@
       }))}));
       item.raw = importedMusicXml(item.file.name.replace(/\.[^.]+$/,''),{groups,bpm,meter:[4,4]});
       if (await showDigital(item.raw,item.file.name) && current()) {
-        status('已识别 '+result.count+' 个音符'+(audio.duration>45?'（前 45 秒）':'')+'。按 '+bpm+' BPM 和 4/4 排谱，调号、拍号待校对。');
+        audioStatus('已识别 '+result.count+' 个音符'+(audio.duration>45?'（前 45 秒）':'')+'。按 '+bpm+' BPM 和 4/4 排谱，调号、拍号待校对。');
       }
     } catch(error) {
-      if (current()) status(error.message || '音频音符识别失败。',true);
+      if (current()) audioStatus(error.message || '音频音符识别失败。',true);
     } finally {
       if (audioRecognition===controller) {
         audioRecognition = null;
-        el('scoreAudioRecognize').disabled = false;
+        audioStatus(audioMessage,audioFailed);
       }
     }
-  });
-
+  }
   async function loadSource(file) {
     const extension = file.name.split('.').at(-1).toLowerCase();
     const type = Object.hasOwn(formats, extension) ? formats[extension] : null;
@@ -1268,7 +1276,6 @@
   }
 
   const attach = el('scoreXmlAttachment');
-  el('scoreAttach').addEventListener('click', () => attach.click());
   attach.addEventListener('change', async () => {
     const file = attach.files[0];
     attach.value = '';
@@ -1348,6 +1355,14 @@
     void draw();
   });
   updateOriginalTools(0);
+
+  for(const command of [
+    {id:'scoreImport',label:'加入编曲台',run:importToArrangement,disabled:true,hidden:true},
+    {id:'scoreXmlExport',label:'MusicXML',run:exportXml,disabled:true},
+    {id:'scorePrint',label:'打印 / 存为 PDF',run:printScore,disabled:true},
+    {id:'scoreMidi',label:'下载 MIDI',run:exportMidi,disabled:true},
+    {id:'scoreAttach',label:'打开对应 MusicXML',run:()=>attach.click(),hidden:true},
+  ])MeldWorkspaceUI.scoreControls.mountScoreCommand(el(command.id+'Host'),command);
 
   function applyNotationZoom() {
     notation.style.setProperty('--score-view-width',notation.clientWidth+'px');

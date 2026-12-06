@@ -76,22 +76,7 @@ export function StudioPage() {
         </div>
 
         <div className="pitch-editor" id="pitchEditor" role="group" aria-label="音符编辑器">
-          <div className="pitch-editor-selection"><span className="pitch-editor-badge">↔ 音符编辑</span><output id="pitchSelection" aria-live="polite">拖动音符移动，可与其他音符重叠</output></div>
-          <div className="pitch-editor-actions">
-            <button id="pitchAddBtn" type="button">＋ 添加音符</button><button id="pitchDrawBtn" type="button" aria-pressed="false">画笔添加</button>
-            <button id="pitchDeleteBtn" type="button" disabled>删除选中</button>
-            <button id="pitchDownBtn" type="button" aria-label="降低音高" disabled>− 音高</button><button id="pitchUpBtn" type="button" aria-label="升高音高" disabled>＋ 音高</button>
-            <button id="pitchUndoBtn" type="button" disabled>↶ 撤销</button><button id="pitchRedoBtn" type="button" disabled>↷ 重做</button>
-          </div>
-          <div className="note-inspector">
-            <label>选择音符<select id="noteSelect" aria-label="选择要编辑的音符"></select></label>
-            <label>音高<select id="notePitch" aria-label="音符音高"></select></label>
-            <label>起点（秒）<input id="noteStart" type="number" min="0" max="600" step="0.001" aria-label="音符起点（秒）" /></label>
-            <label>时长（秒）<input id="noteDuration" type="number" min="0.01" max="60" step="0.001" aria-label="音符时长（秒）" /></label>
-            <label>当前调性 · 主音<select id="editorKeyTonic" aria-label="当前调性主音"></select></label><label>调式<select id="editorKeyMode" aria-label="编辑调式"><option value="major">自然大调</option><option value="minor">自然小调</option></select></label>
-            <label className="inline-check"><input type="checkbox" id="editScaleSnap" defaultChecked /> 编辑吸附调内音</label>
-            <label className="inline-check"><input type="checkbox" id="noteTimeSnap" /> 1/16 节拍吸附</label>
-          </div>
+          <div id="studioInspectorHost" style={{display:"contents"}}></div>
           <small>切换主音或调式只更新音阶与吸附，已写音符不变。上下跟手拖动，松手落在当前调式内；↑ ↓ 按调内音移动。默认时间连续，勾选节拍吸附后才按网格调整。左右拖动移时间 · 右侧 ↔ 改时长 · 双击空白加音符 · Delete 删除 · Ctrl/⌘ Z 撤销。允许重叠与和弦。</small>
         </div>
 

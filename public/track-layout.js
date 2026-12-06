@@ -1,4 +1,5 @@
 let trackDrag;
+let trackTimelineActions;
 const trackLayoutHistory=MeldArrangementEdit.createHistory();
 
 function selectedArrangementTrack(){
@@ -69,19 +70,20 @@ function undoTrackLayout(redo=false){
  calculateArrangementDuration();persistArrangement();renderArrangement();
 }
 let timelineScissors=false;
+let renderTimelineEditTools;
 let selectedTimelineClip=null;
 
 function setTimelineScissors(enabled){
  timelineScissors=enabled;
- document.getElementById('timelineScissors').setAttribute('aria-pressed',String(enabled));
  els.arrangementLanes.classList.toggle('timeline-scissors',enabled);
  if(enabled)setAiTrackSelectionTool(false);
+ renderTrackLayoutState();
 }
 function selectTimelineClip(clip){
  selectedTimelineClip=clip;
  els.arrangementLanes.querySelector('.timeline-region-selected')?.classList.remove('timeline-region-selected');
  clip?.classList.add('timeline-region-selected');
- document.getElementById('timelineDeleteRegion').disabled=!clip;
+ renderTrackLayoutState();
 }
 function timelineClipTarget(clip){
  if(!clip?.isConnected)return {};
@@ -111,8 +113,23 @@ function splitTimelineClip(clip,clientX){
  Object.assign(track,next);
  commitTrackShift(track,before);
 }
-function renderTrackLayoutState(){if(selectedTimelineClip&&!selectedTimelineClip.isConnected)selectTimelineClip(null);trackLayoutHistory.useProject(state.activeProjectId);const undo=document.getElementById('trackLayoutUndo');if(!undo)return;undo.disabled=!trackLayoutHistory.canUndo||layoutLocked();document.getElementById('trackLayoutRedo').disabled=!trackLayoutHistory.canRedo||layoutLocked();document.getElementById('trackLayoutStatus').textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';}
+function renderTrackLayoutState(){
+ if(selectedTimelineClip&&!selectedTimelineClip.isConnected){
+  selectedTimelineClip=null;
+ }
+ trackLayoutHistory.useProject(state.activeProjectId);
+ renderTimelineEditTools?.({
+  scissors:timelineScissors,canDelete:Boolean(selectedTimelineClip),
+  canUndo:trackLayoutHistory.canUndo&&!layoutLocked(),canRedo:trackLayoutHistory.canRedo&&!layoutLocked(),
+ });
+ const status=document.getElementById('trackLayoutStatus');
+ if(status)status.textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';
+}
 function setupTrackLayout(){
+ renderTimelineEditTools=MeldWorkspaceUI.timelineEditTools.mountTimelineEditTools(document.getElementById('timelineEditActions'),{
+  scissors:()=>setTimelineScissors(!timelineScissors),remove:deleteTimelineClip,undo:undoTrackLayout,
+ });
+ renderTrackLayoutState();
  setupAiTrackSelection();
  const rename=document.getElementById('renameArrangementTrackDialog');
  els.arrangementTrackHeaders.addEventListener('click',event=>{
@@ -138,9 +155,8 @@ function setupTrackLayout(){
   });
  });
  const regionMenu=document.getElementById('trackRegionMenu');
- const loopCount=document.getElementById('trackRegionRepeatCount');
  let menuTarget=null;
- els.arrangementLanes.addEventListener('contextmenu',event=>{
+ function menu(event){
   const clip=event.target.closest('[data-timeline-region]');
   if(!clip||layoutLocked())return;
   const track=arrangement.tracks.find(item=>item.id===clip.dataset.trackShift);
@@ -149,23 +165,23 @@ function setupTrackLayout(){
   event.preventDefault();
   selectArrangementTrack(track.id,{restartLoop:false});
   menuTarget={track,region};
-  loopCount.value='1';
+  openRepeatForm();
+  const loopCount=document.getElementById('trackRegionRepeatCount');
   regionMenu.showPopover();
   const {width,height}=regionMenu.getBoundingClientRect();
   regionMenu.style.left=`${Math.max(4,Math.min(event.clientX,window.innerWidth-width-4))}px`;
   regionMenu.style.top=`${Math.max(4,Math.min(event.clientY,window.innerHeight-height-4))}px`;
   loopCount.focus({preventScroll:true});
   loopCount.select();
- });
- document.getElementById('trackRegionRepeatForm').addEventListener('submit',event=>{
-  event.preventDefault();
+ }
+ const openRepeatForm=MeldWorkspaceUI.timelineEditTools.mountRepeatMenu(regionMenu,count=>{
   regionMenu.hidePopover();
   if(!menuTarget||layoutLocked())return;
   const {track,region}=menuTarget;
   if(!arrangement.tracks.includes(track))return;
   const nextStart=timelineRegions(track).find(item=>item.start>region.start)?.start??7200;
   const before=trackContentSnapshot(track);
-  const next=MeldTimelineRegions.repeat(before,region,Number(loopCount.value),240/arrangement.baseBpm,
+  const next=MeldTimelineRegions.repeat(before,region,count,240/arrangement.baseBpm,
    arrangement.baseBpm/arrangement.bpm,nextStart,()=>makeId('region'));
   if(next===before){showToast('后面没有足够空间，请先移开下一片段');return;}
   const resume=arrangement.isPlaying||arrangement.loadingAudio,position=arrangement.playhead;
@@ -175,7 +191,7 @@ function setupTrackLayout(){
   if(resume)playArrangement(position);
   showToast('已在当前音轨重复片段，可撤销');
  });
- els.arrangementLanes.addEventListener('click',event=>{
+ function click(event){
   if(layoutLocked()||trackDrag?.active)return;
   const add=event.target.closest('[data-region-add]'),edit=event.target.closest('[data-region-edit]');
   if(add||edit){
@@ -199,13 +215,18 @@ function setupTrackLayout(){
   if(event.target.closest('[data-region-split]'))splitTimelineClip(clip);
   else if(timelineScissors&&clip&&!event.target.closest('button'))splitTimelineClip(clip,event.clientX);
   else if(!event.target.closest('button'))selectTimelineClip(clip);
- });
- els.arrangementLanes.addEventListener('dblclick',event=>{
+ }
+ function doubleClick(event){
   if(!timelineScissors&&!event.target.closest('button'))splitTimelineClip(event.target.closest('[data-timeline-region]'),event.clientX);
- });
- document.getElementById('timelineScissors').addEventListener('click',()=>setTimelineScissors(!timelineScissors));
+ }
+ trackTimelineActions={menu,click,doubleClick,sort(id,delta){
+  if(layoutLocked()||trackDrag?.active)return;
+  selectArrangementTrack(id);
+  const index=arrangement.tracks.findIndex(track=>track.id===id);
+  reorderArrangementTrack(id,index+delta);
+  [...els.arrangementTrackHeaders.querySelectorAll('[data-track-drag]')].find(button=>button.dataset.trackDrag===id)?.focus();
+ }};
  document.getElementById('aiTrackSelectTool').addEventListener('click',()=>setTimelineScissors(false));
- document.getElementById('timelineDeleteRegion').addEventListener('click',deleteTimelineClip);
  document.addEventListener('keydown',event=>{
   if(state.currentView!=='arrangement'||!selectedTimelineClip?.isConnected||document.body.classList.contains('editing-track-detail')||
     event.target.closest('input,textarea,select,[contenteditable],dialog,#assistantSidebar,.editable-piano-roll'))return;
@@ -248,6 +269,4 @@ function setupTrackLayout(){
    renderAssistantState();
   }
  },true);
- els.arrangementTrackHeaders.addEventListener('keydown',event=>{const handle=event.target.closest('[data-track-drag]');if(handle&&['ArrowUp','ArrowDown'].includes(event.key)){event.preventDefault();selectArrangementTrack(handle.dataset.trackDrag);const index=arrangement.tracks.findIndex(t=>t.id===handle.dataset.trackDrag);reorderArrangementTrack(handle.dataset.trackDrag,index+(event.key==='ArrowUp'?-1:1));[...els.arrangementTrackHeaders.querySelectorAll('[data-track-drag]')].find(el=>el.dataset.trackDrag===handle.dataset.trackDrag)?.focus();}});
- document.getElementById('trackLayoutUndo').addEventListener('click',()=>undoTrackLayout());document.getElementById('trackLayoutRedo').addEventListener('click',()=>undoTrackLayout(true));
 }

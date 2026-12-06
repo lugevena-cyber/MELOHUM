@@ -120,7 +120,7 @@ export function ArrangementPage() {
                       <svg className="pause-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zm5 0h3v14h-3z" /></svg>
                     </button>
                   </div>
-                  <div className="track-layout-tools"><button id="aiTrackSelectTool" type="button" aria-pressed="false" title="点击或拖框选轨，Ctrl / Command 多选；点击时间线外取消选轨">选择</button><button id="timelineScissors" type="button" aria-pressed="false">✂ 剪刀</button><button id="timelineDeleteRegion" type="button" disabled>删除片段</button><button id="clearAllArrangementTracks" type="button">清空音轨</button><output id="aiTrackScope" aria-live="polite">未选择轨道</output><label><input id="arrangementMoveSnap" type="checkbox" defaultChecked /> 移动吸附 1/16 音符</label><button id="trackLayoutUndo" type="button" disabled>↶ 撤销音轨操作</button><button id="trackLayoutRedo" type="button" disabled>↷ 重做</button><output id="trackLayoutStatus" aria-live="polite">左侧 ⇅ 排序，轨内 ↔ 左右移动</output></div>
+                  <div className="track-layout-tools"><button id="aiTrackSelectTool" type="button" aria-pressed="false" title="点击或拖框选轨，Ctrl / Command 多选；点击时间线外取消选轨">选择</button><span id="timelineEditActions" style={{display:"contents"}}></span><button id="clearAllArrangementTracks" type="button">清空音轨</button><output id="aiTrackScope" aria-live="polite">未选择轨道</output><label><input id="arrangementMoveSnap" type="checkbox" defaultChecked /> 移动吸附 1/16 音符</label><output id="trackLayoutStatus" aria-live="polite">左侧 ⇅ 排序，轨内 ↔ 左右移动</output></div>
                   <div className="timeline-utility-shortcuts" role="group" aria-label="音频与素材工具">
                     <button type="button" data-timeline-panel="transcriptionPanel" aria-controls="transcriptionPanel" aria-expanded="false">音频转 MIDI</button>
                     <button type="button" data-timeline-panel="stemPanel" aria-controls="stemPanel" aria-expanded="false">原声分离</button>
@@ -236,10 +236,6 @@ export function ArrangementPage() {
                 </div>
 
                 <div id="trackRegionMenu" popover="auto">
-                  <form id="trackRegionRepeatForm">
-                    <label>重复次数 <input id="trackRegionRepeatCount" type="number" min="1" max="32" step="1" defaultValue="1" required /></label>
-                    <button className="outline-action" type="submit">向后重复片段</button>
-                  </form>
                 </div>
                 <div className="track-list-actions">
                   <button type="button" id="addEmptyTrack">＋ 空音轨</button>

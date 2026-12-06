@@ -4257,7 +4257,7 @@ function renderArrangement() {
   els.arrangementTempoInput.value = String(arrangement.bpm);
   els.arrangementEmpty.hidden = arrangement.tracks.length > 0;
   arrangementTimeline ??= MeldWorkspaceUI.mountTimeline(
-    els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,arrangementDocument.selection,
+    els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,arrangementDocument.selection,trackTimelineActions,
   );
   arrangementTimeline.render(
     arrangement.tracks.map(track=>({track,instrument:getInstrumentDefinition(track.instrument)})),

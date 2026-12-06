@@ -16,3 +16,6 @@ export { createEditHistory } from './edit-history';
 export { createStudioNoteEdits } from './studio-note-edits';
 export * as scoreViewport from './score-viewport';
 export { mountTrackDrag } from './track-drag';
+export * as timelineEditTools from './timeline-edit-tools';
+export { mountStudioInspector } from './studio-inspector';
+export * as scoreControls from './score-controls';
