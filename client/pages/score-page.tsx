@@ -13,7 +13,7 @@ export function ScorePage() {
         <input id="scoreFile" type="file" accept=".png,.jpg,.jpeg,.pdf,.musicxml,.xml,.mid,.midi,.mp3,.wav,.m4a,image/png,image/jpeg,application/pdf,application/vnd.recordare.musicxml+xml,audio/midi,audio/mpeg,audio/wav,audio/mp4" hidden />
         <input id="scoreAudioFile" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" hidden />
       </header>
-      <p id="scoreStatus" role="status" aria-live="polite" hidden></p>
+      <div id="scoreImportStatusHost"></div>
       <div id="scorePlayback" className="score-transport">
         <div id="scorePlaybackControls" className="score-tools" hidden>
           <button id="scorePlay" type="button" className="score-primary" disabled>播放</button>
@@ -125,10 +125,7 @@ export function ScorePage() {
             <label id="scorePreviewTempoField" hidden>起始速度 <input id="scorePreviewTempo" type="number" min="10" max="400" step="1" aria-label="数字乐谱起始 BPM" /> BPM</label>
             <button id="scoreNotationUndo" type="button" disabled>撤销</button>
             <button id="scoreNotationRedo" type="button" disabled>重做</button>
-            <button id="scoreNotationZoomOut" type="button" aria-label="缩小数字乐谱">−</button>
-            <button id="scoreNotationFit" type="button" aria-label="数字乐谱适应窗口" title="重置为适应窗口">适应窗口</button>
-            <button id="scoreNotationZoomIn" type="button" aria-label="放大数字乐谱">＋</button>
-            <button id="scoreNotationPan" type="button" aria-pressed="false">拖动</button>
+            <span id="scoreDigitalTools" style={{display:"contents"}}></span>
             <p id="scoreNotationStatus" role="status" hidden></p>
           </div>
           <div id="scoreNotation" className="score-notation" role="region" tabIndex={0} aria-label="数字五线谱" hidden></div>

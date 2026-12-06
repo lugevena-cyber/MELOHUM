@@ -15,3 +15,4 @@ export { createArrangementDocument } from './arrangement-document';
 export { createEditHistory } from './edit-history';
 export { createStudioNoteEdits } from './studio-note-edits';
 export * as scoreViewport from './score-viewport';
+export { mountTrackDrag } from './track-drag';

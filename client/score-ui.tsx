@@ -156,3 +156,38 @@ export function mountOriginalScoreTools(host:HTMLElement,viewport:HTMLElement,vi
   bindScorePan(viewport);
   return (pages:number)=>render(host,<OriginalScoreTools {...{view,pages,turn,magnify,viewport}}/>);
 }
+export function mountDigitalScoreTools(host:HTMLElement,viewport:HTMLElement,view:ReturnType<typeof createScoreViewport>,magnify:(delta:number)=>void) {
+  bindScorePan(viewport);
+  function Tools() {
+    const zoom=useStore(view.store,state=>state.notationZoom);
+    const [pan,setPan]=useState(false);
+    return <>
+      <button id="scoreNotationZoomOut" type="button" aria-label="缩小数字乐谱" disabled={zoom<=.5} onClick={()=>magnify(-.25)}>−</button>
+      <button id="scoreNotationFit" type="button" aria-label="数字乐谱适应窗口" title="重置为适应窗口" onClick={()=>magnify(0)}>{zoom===1?'适应窗口':Math.round(zoom*100)+'%'}</button>
+      <button id="scoreNotationZoomIn" type="button" aria-label="放大数字乐谱" disabled={zoom>=3} onClick={()=>magnify(.25)}>＋</button>
+      <button id="scoreNotationPan" type="button" aria-pressed={pan} onClick={()=>setPan(viewport.toggleAttribute('data-score-pan'))}>拖动</button>
+    </>;
+  }
+  render(host,<Tools/>);
+}
+
+export function mountScoreImportStatus(host:HTMLElement) {
+  let generation=0;
+  const update=(message:string,error=false,cancel?:()=>void)=>{
+    render(host,<><p id="scoreStatus" role="status" aria-live="polite" hidden={!message} data-error={error?'':undefined}>{message}</p>
+      {cancel&&<button type="button" onClick={cancel}>取消导入</button>}</>);
+  };
+  update('');
+  return {
+    update,
+    begin(message:string) {
+      const ticket=++generation;
+      update(message,false,()=>{
+        if(ticket!==generation)return;
+        generation++;
+        update('已取消导入。');
+      });
+      return {current:()=>generation===ticket};
+    },
+  };
+}

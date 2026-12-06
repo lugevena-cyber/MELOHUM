@@ -10,12 +10,24 @@ type NoteDrag={
   geometry:{visibleDuration:number;plotWidth:number;lowMidi:number;highMidi:number;plotHeight:number};
   action:'move'|'resize'|'pitch';visualMidi:number;pitchMoved:boolean;
 };
+type ActiveDrag=NoteDrag&{before:Snapshot;pointerId:number;target:HTMLElement};
 type Snapshot={key:StudioKey|null;notes:PianoRollNote[];duration:number;selected:number;edited:boolean;rhythmHits:RhythmHit[]};
 
 export function createStudioNoteEdits(studio:Studio) {
   const history=createEditHistory<Snapshot>();
   return {
     history,
+    beginDrag(event:PointerEvent,target:HTMLElement,note:PianoRollNote,geometry:NoteDrag['geometry'],
+      action:NoteDrag['action'],before:Snapshot):ActiveDrag {
+      target.setPointerCapture(event.pointerId);
+      return {note,original:{...note},before,pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,
+        target,geometry,action,visualMidi:note.midi,pitchMoved:false};
+    },
+    finishDrag(drag:ActiveDrag,cancelled:boolean,restore:(snapshot:Snapshot)=>void,commit:(snapshot:Snapshot)=>void) {
+      if(drag.target.hasPointerCapture(drag.pointerId))drag.target.releasePointerCapture(drag.pointerId);
+      if(cancelled)restore(drag.before);
+      else commit(drag.before);
+    },
     moveDrag(drag:NoteDrag,x:number,y:number,snapTime:(seconds:number)=>number,snapPitch:(midi:number,direction:number)=>number) {
       const {note,original,geometry:g}=drag;
       const dx=x-drag.startX,dy=drag.startY-y;

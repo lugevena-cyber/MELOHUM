@@ -2,6 +2,7 @@
   const el = id => document.getElementById(id);
   const fileInput = el('scoreFile');
   if (!fileInput) return;
+  const scoreImportStatus=MeldWorkspaceUI.score.mountScoreImportStatus(el('scoreImportStatusHost'));
   const audioInput = el('scoreAudioFile');
   const viewport = el('scoreViewport');
   const canvas = el('scoreCanvas');
@@ -15,7 +16,6 @@
   const xmlPreviewLimit = 36_000;
   const formats = {png:'image', jpg:'image', jpeg:'image', pdf:'pdf', xml:'xml', musicxml:'xml', mid:'midi', midi:'midi', mp3:'audio', wav:'audio', m4a:'audio'};
   let source = null;
-  let loadId = 0;
   let drawingId = 0;
   let renderTask;
   const scoreView=MeldWorkspaceUI.scoreViewport.createScoreViewport();
@@ -1044,11 +1044,8 @@
     }
   });
 
-  function status(message, error = false) {
-    const output = el('scoreStatus');
-    output.hidden = !message;
-    output.textContent = message;
-    output.toggleAttribute('data-error', error);
+  function status(message,error=false) {
+    scoreImportStatus.update(message,error);
   }
 
   function importedMusicXml(title, {groups,bpm,meter,key,changes=[]}) {
@@ -1295,11 +1292,10 @@
       return;
     }
     audioRecognition?.abort();
-    const ticket = ++loadId;
-    status(isAudio ? '正在导入音频…' : '正在打开文件…');
+    const ticket=scoreImportStatus.begin(isAudio ? '正在导入音频…' : '正在打开文件…');
     try {
       const next = await loadSource(file);
-      if (ticket !== loadId) { dispose(next); return; }
+      if (!ticket.current()) { dispose(next); return; }
       drawingId++;
       renderTask?.cancel();
       renderTask = null;
@@ -1334,7 +1330,7 @@
       status(source.message || (source.type==='xml' && source.raw.length>xmlPreviewLimit ? '原文预览已截短，可下载完整原文件。' : ''));
       await draw();
     } catch (error) {
-      if (ticket === loadId) status(error.message || '无法打开此文件。',true);
+      if (ticket.current()) status(error.message || '无法打开此文件。',true);
     }
   }
   MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpen'),fileInput,file=>void importScoreFile(file,false));
@@ -1354,26 +1350,18 @@
   updateOriginalTools(0);
 
   function applyNotationZoom() {
-    notation.style.setProperty('--score-view-width',notation.clientWidth + 'px');
+    notation.style.setProperty('--score-view-width',notation.clientWidth+'px');
     notation.style.setProperty('--score-view-zoom',String(scoreView.notationZoom));
-    el('scoreNotationFit').textContent = scoreView.notationZoom === 1 ? '适应窗口' : Math.round(scoreView.notationZoom*100) + '%';
-    el('scoreNotationZoomIn').disabled = scoreView.notationZoom >= 3;
-    el('scoreNotationZoomOut').disabled = scoreView.notationZoom <= .5;
   }
-
-  for (const [id, delta] of [['scoreNotationZoomOut',-.25],['scoreNotationFit',0],['scoreNotationZoomIn',.25]]) {
-    el(id).addEventListener('click',() => {
-      if (notation.hidden) return;
-      const previous = scoreView.notationZoom;
-      scoreView.magnifyNotation(delta);
-      const left = notation.scrollLeft * scoreView.notationZoom / previous;
-      const top = notation.scrollTop * scoreView.notationZoom / previous;
-      applyNotationZoom();
-      notation.scrollTo(delta ? left : 0,delta ? top : 0);
-    });
-  }
-
-  MeldWorkspaceUI.scoreViewport.bindScorePan(notation,el('scoreNotationPan'));
+  MeldWorkspaceUI.score.mountDigitalScoreTools(el('scoreDigitalTools'),notation,scoreView,delta=>{
+    if(notation.hidden)return;
+    const previous=scoreView.notationZoom;
+    scoreView.magnifyNotation(delta);
+    const ratio=scoreView.notationZoom/previous;
+    const left=notation.scrollLeft*ratio,top=notation.scrollTop*ratio;
+    applyNotationZoom();
+    notation.scrollTo(delta?left:0,delta?top:0);
+  });
   let notationWidth = 0;
   let notationResizeTimer;
   new ResizeObserver(() => {

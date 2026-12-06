@@ -156,8 +156,7 @@ function beginPitchDrag(event,index,action='move') {
   if(event.button!==0 || !pitchEditingAvailable() || melodyEditor.drag)return;
   event.preventDefault();stopMelodyPlayback();stopArrangementPlayback();selectEditorNote(index);
   const target=event.currentTarget,note=state.notes[index];
-  melodyEditor.drag={note,before:editorSnapshot(),original:{...note},pointerId:event.pointerId,startX:event.clientX,startY:event.clientY,target,geometry:melodyEditor.geometry,action,visualMidi:note.midi,pitchMoved:false};
-  target.setPointerCapture(event.pointerId);
+  melodyEditor.drag=studioNoteEdits.beginDrag(event,target,note,melodyEditor.geometry,action,editorSnapshot());
   if(target===els.melodyCanvas)target.focus({preventScroll:true}); else (action==='move'?melodyEditor.bodies[index]:action==='resize'?melodyEditor.ends[index]:melodyEditor.handles[index]).focus({preventScroll:true});
   editorElement('noteHandles').classList.add('dragging');
 }
@@ -170,8 +169,7 @@ function movePitchDrag(event) {
 function endPitchDrag(event,cancelled=false) {
   const drag=melodyEditor.drag;if(!drag || (event && event.pointerId!==drag.pointerId))return;
   melodyEditor.drag=null;editorElement('noteHandles').classList.remove('dragging');
-  if(drag.target.hasPointerCapture(drag.pointerId))drag.target.releasePointerCapture(drag.pointerId);
-  if(cancelled)restoreEditorSnapshot(drag.before);else commitEditorChange(drag.before);
+  studioNoteEdits.finishDrag(drag,cancelled,restoreEditorSnapshot,commitEditorChange);
   drawVisualizer(0);
 }
 function editorPoint(event) {
