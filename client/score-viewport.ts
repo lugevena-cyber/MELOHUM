@@ -16,21 +16,8 @@ export function createScoreViewport() {
   };
 }
 
-export function bindScoreFilePicker(button:HTMLElement,input:HTMLInputElement,importFile:(file:File)=>void) {
-  button.addEventListener('click',()=>input.click());
-  input.addEventListener('change',()=>{
-    const file=input.files?.[0];
-    input.value='';
-    if(file)importFile(file);
-  });
-}
-
-export function bindScorePan(panel:HTMLElement,button?:HTMLButtonElement) {
+export function bindScorePan(panel:HTMLElement) {
   let drag:{id:number;x:number;y:number;left:number;top:number}|undefined;
-  button?.addEventListener('click',()=>{
-    const active=panel.toggleAttribute('data-score-pan');
-    button.setAttribute('aria-pressed',String(active));
-  });
   panel.addEventListener('pointerdown',event=>{
     if(!panel.hasAttribute('data-score-pan')||event.button!==0||drag)return;
     const rect=panel.getBoundingClientRect();

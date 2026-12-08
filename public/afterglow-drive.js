@@ -2,7 +2,9 @@
   "use strict";
 
   const mix = document.getElementById("afterglowDriveMix");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("loadAfterglowDriveBtn", { loadAfterglowDriveBtn: () => loadTemplate() });
   const load = document.getElementById("loadAfterglowDriveBtn");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("restoreAfterglowDriveBtn", { restoreAfterglowDriveBtn: () => restoreDemo() });
   const restore = document.getElementById("restoreAfterglowDriveBtn");
   const status = document.getElementById("afterglowDriveStatus");
   const templateId = "afterglow-drive-dx7-v1";
@@ -160,8 +162,7 @@
     stopArrangementPlayback(false);
   });
   mix.addEventListener("error", () => { status.textContent = "成品试听未能打开，请刷新页面后再试。"; });
-  load.addEventListener("click", loadTemplate);
-  restore.addEventListener("click", () => {
+  function restoreDemo() {
     if (loading || cannotLoad() || arrangement.templateMeta?.id !== templateId) return;
     pausePreview();
     restoreBeforeTemplate();
@@ -169,6 +170,6 @@
       status.textContent = "已恢复载入前的编曲。";
       switchView("arrangement");
     }
-  });
+  }
   globalThis.MeldAfterglowDrive = { pausePreview, updateRestore };
 })();

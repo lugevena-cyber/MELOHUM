@@ -18,6 +18,9 @@
  MeldWorkspaceUI.mountDx7Library(host,{
   voices:DX7_FACTORY_VOICES,audition,stop,studio:id=>useLibraryInstrument(id,'studio'),lab:laboratory,addTrack,
  });
+ MeldWorkspaceUI.controls.mountDx7LabControls(document.getElementById('dx7LabBankHost'),
+  document.getElementById('dx7LabSearchHost'),document.getElementById('labUseInArrangementHost'),renderLabVoices,useLabPatch);
+ function useLabPatch(){if(performanceInput.recording||performanceInput.preparing){showToast('请先停止录制');return;}const track=createArrangementTrack(labState.instrument,labState.presetName,[]);track.instrumentBase=labState.instrument;track.instrumentPatch={...labState.params};arrangement.tracks.push(track);performanceInput.trackId=track.id;persistArrangement();renderArrangement();switchView('arrangement');showToast('已将当前音色与调整参数加入新音轨');}
  const drawer=document.getElementById('labDx7Drawer');
  const labFilter=document.getElementById('dx7LabBank');
  const labSearch=document.getElementById('dx7LabSearch');
@@ -32,18 +35,10 @@
    (!selectedBank||voice.bank===selectedBank)&&voice.name.toLowerCase().replace(/\s+/g,' ').includes(query));
   labCount.textContent=matches.length?matches.length+' 个音色':'没有匹配的音色';
   MeldWorkspaceUI.controls.renderDx7LabVoices(labVoices,
-   matches.map(voice=>({...voice,label:labInstrumentLabel({...voice,dx7:true})})),labState.instrument);
+   matches.map(voice=>({...voice,label:labInstrumentLabel({...voice,dx7:true})})),labState.instrument,loadLabInstrument);
   labVoices.scrollTop=0;
  }
- labFilter.addEventListener('change',renderLabVoices);
- labSearch.addEventListener('input',renderLabVoices);
- labVoices.addEventListener('click',event=>{
-  const button=event.target.closest('[data-lab-instrument]');
-  if(button)loadLabInstrument(button.dataset.labInstrument);
- });
  renderLabVoices();
  drawer.hidden=false;
- const use=document.createElement('button');use.type='button';use.id='labUseInArrangement';use.className='primary-button';use.textContent='＋ 将当前音色加入编曲';document.querySelector('.lab-transport').append(use);
- use.addEventListener('click',()=>{if(performanceInput.recording||performanceInput.preparing){showToast('请先停止录制');return;}const track=createArrangementTrack(labState.instrument,labState.presetName,[]);track.instrumentBase=labState.instrument;track.instrumentPatch={...labState.params};arrangement.tracks.push(track);performanceInput.trackId=track.id;persistArrangement();renderArrangement();switchView('arrangement');showToast('已将当前音色与调整参数加入新音轨');});
  window.addEventListener('beforeunload',stop);
 })();

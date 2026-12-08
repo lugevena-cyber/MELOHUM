@@ -117,21 +117,14 @@ function drumBarPosition(){const beat=Math.max(1,Number(performanceElement('arra
 function renderDrumSequencer(){
  const panel=performanceElement('drumStepPanel'),track=selectedPerformanceTrack(),kit=drumKitFromTrack(track);panel.hidden=!kit;
  if(!kit)return;
- const {offset,grid}=drumBarPosition(),disabled=performanceInput.recording?'disabled':'';
+ const {offset,grid}=drumBarPosition();
  const rows=kit===RECORDED_DRUM_ID?DRUM_STEP_ROWS.filter(midi=>Object.hasOwn(RECORDED_DRUMS,midi)):DRUM_STEP_ROWS;
- const activeSteps=new Map(rows.map(midi=>[midi,[]]));
- const html=rows.map(midi=>`<div class="drum-step-row"><span>${drumName(midi)}</span>${Array.from({length:16},(_,step)=>{
- const active=track.notes.some(note=>drumMidi(note.midi)===midi&&Math.abs(note.start-(offset+step*grid))<grid*.2);
- if(active)activeSteps.get(midi).push(step);
- return `<button type="button" class="drum-step ${active?'active':''} ${step%4===0?'beat-start':''}" data-drum-step="${step}" data-drum-midi="${midi}" aria-label="${drumName(midi)} 第 ${step+1} 步" aria-pressed="${active}" ${disabled}>${step+1}</button>`;
- }).join('')}</div>`).join('');
- const lanes=performanceElement('drumStepLanes');if(lanes.innerHTML!==html)lanes.innerHTML=html;
- panel.querySelectorAll('[data-drum-pattern],#previewDrumBar').forEach(button=>button.disabled=Boolean(performanceInput.recording));
- for(const button of panel.querySelectorAll('[data-drum-pattern]:not([data-drum-pattern="clear"])')){
-  const pattern=DRUM_PATTERNS[button.dataset.drumPattern];
-  const matches=rows.every(midi=>String(activeSteps.get(midi))===String(pattern[midi]||[]));
-  button.setAttribute('aria-pressed',String(matches));
- }
+ const steps=rows.map(midi=>({midi,name:drumName(midi),active:Array.from({length:16},(_,step)=>
+  track.notes.some(note=>drumMidi(note.midi)===midi&&Math.abs(note.start-(offset+step*grid))<grid*.2))}));
+ const matching=Object.entries(DRUM_PATTERNS).filter(([,pattern])=>steps.every(({midi,active})=>
+  active.every((pressed,index)=>pressed===Boolean(pattern[midi]?.includes(index))))).map(([name])=>name);
+ MeldWorkspaceUI.controls.renderDrumSteps(performanceElement('drumStepLanes'),steps,Boolean(performanceInput.recording),toggleDrumStep);
+ MeldWorkspaceUI.controls.renderDrumPatterns(performanceElement('drumPatternHost'),matching,Boolean(performanceInput.recording),applyDrumPattern,previewDrumBar);
 }
 function storeDrumEdit(track,before){performanceInput.history.push({trackId:track.id,before});if(performanceInput.history.length>100)performanceInput.history.shift();track.notes.sort((a,b)=>a.start-b.start||a.midi-b.midi);persistArrangement();renderArrangement();}
 function toggleDrumStep(midi,step){
@@ -158,10 +151,4 @@ async function previewDrumBar(){
  if(selectedPerformanceTrack()!==track||performanceInput.recording)return;
  track.notes.filter(note=>note.start>=offset-.001&&note.start<offset+16*grid-.001).forEach(note=>scheduleArrangementTrackNote(track,{...note,duration:note.duration*speed},context.currentTime+.04+(note.start-offset)*speed));
  arrangement.isPlaying=true;syncArrangementPlayButtons();els.arrangeStatus.textContent='正在试听当前鼓机小节';arrangement.endTimer=window.setTimeout(()=>stopArrangementPlayback(),16*grid*speed*1000+800);
-}
-function setupDrumSequencer(){
- performanceElement('drumStepLanes').addEventListener('click',event=>{const step=event.target.closest('[data-drum-step]');if(step)toggleDrumStep(Number(step.dataset.drumMidi),Number(step.dataset.drumStep));});
- performanceElement('drumStepPanel').addEventListener('click',event=>{const pattern=event.target.closest('[data-drum-pattern]');if(pattern)applyDrumPattern(pattern.dataset.drumPattern);});
- performanceElement('previewDrumBar').addEventListener('click',previewDrumBar);
- performanceElement('arrangeRecordBeat').addEventListener('input',renderDrumSequencer);
 }

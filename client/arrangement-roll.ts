@@ -1,5 +1,6 @@
 import type { KeyInput, PianoRollNote } from './piano-roll-core';
 import type { mount } from './piano-roll';
+import { createInlineRollControls, mountAudioTrackSummary } from './arrangement-roll-header';
 import type { createArrangementRollHeader } from './arrangement-roll-header';
 
 type Track = {
@@ -14,8 +15,7 @@ type Header = ReturnType<typeof createArrangementRollHeader>;
 
 type ArrangementRollOptions<T extends Track> = {
   inline: HTMLElement;
-  trackSelect: HTMLSelectElement;
-  expand: HTMLButtonElement;
+  trackControls: HTMLElement;
   empty: HTMLElement;
   tracks: () => readonly T[];
   selected: () => T | undefined | null;
@@ -42,7 +42,8 @@ type ArrangementRollOptions<T extends Track> = {
 };
 
 export function createArrangementRoll<T extends Track>(options: ArrangementRollOptions<T>) {
-  const { inline, trackSelect, expand, empty, demo } = options;
+  const {inline,trackControls,empty,demo}=options;
+  const renderTrackControls=createInlineRollControls(trackControls,options.select,open);
   const page = document.createElement('main');
   page.className = 'track-detail-page roll-workspace';
   page.hidden = true;
@@ -57,7 +58,7 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
   let rollHeader: Header | undefined;
   let focusBack = false;
   let currentId: string | undefined;
-  let trackChoices: string | undefined;
+  let audioSummary: (()=>void) | undefined;
   let auditionRequest = 0;
 
   function trackFromUrl() {
@@ -67,6 +68,8 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
   function resetEditor() {
     roll?.destroy();
     roll = undefined;
+    audioSummary?.();
+    audioSummary = undefined;
     host.replaceChildren();
   }
 
@@ -94,20 +97,7 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
   function renderAudioTrack(track: T) {
     resetEditor();
     const asset = track.audioClips?.find(clip => clip.audioAssetId && demo.owns(clip.audioAssetId))?.audioAssetId;
-    const title = document.createElement('h3');
-    title.textContent = asset ? 'Night Pocket 成品音轨' : '原声音轨';
-    const explanation = document.createElement('p');
-    explanation.textContent = asset ? '载入原始曲谱后，可在钢琴帘编辑本轨音高、音阶和节奏。' :
-      '这是录音波形。请在原曲声部钢琴帘校正候选音符，再将候选加入采样演奏轨。';
-    host.append(title, explanation);
-    if (asset) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'solid-action';
-      button.textContent = '载入可编辑音符';
-      button.onclick = () => demo.load(asset);
-      host.append(button);
-    }
+    audioSummary=mountAudioTrackSummary(host,asset ? ()=>demo.load(asset) : undefined);
   }
 
   function render() {
@@ -116,14 +106,8 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
     page.hidden = !fullTrack;
     document.body.classList.toggle('editing-track-detail', Boolean(fullTrack));
 
-    const choices = JSON.stringify(tracks.map(({ id, name }) => [id, name]));
-    if (trackChoices !== choices) {
-      trackSelect.replaceChildren(...tracks.map(track => new Option(track.name, track.id)));
-      trackChoices = choices;
-    }
     const selected = options.selected();
-    trackSelect.value = selected?.id ?? '';
-    trackSelect.disabled = expand.disabled = !selected || options.locked();
+    renderTrackControls(tracks.map(({id,name})=>({id,name})),selected?.id,options.locked());
     if (!fullTrack && !options.showingArrangement()) return;
 
     const track = fullTrack ?? selected;
@@ -145,7 +129,7 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
       renderAudioTrack(track);
       return;
     }
-    if (!roll) host.replaceChildren();
+    if (!roll) resetEditor();
     const pads = options.getPads(track);
     const editor = {
       owner: track.id,
@@ -172,8 +156,6 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
     roll.setPlayhead(options.getPlayhead());
   }
 
-  trackSelect.addEventListener('change', () => options.select(trackSelect.value));
-  expand.addEventListener('click', () => open(trackSelect.value));
   window.addEventListener('popstate', render);
   window.addEventListener('hashchange', render);
   render();

@@ -8,10 +8,10 @@ export function ScorePage() {
         </div>
         <div className="score-tools">
           <span id="scoreWriteHost" style={{display:"contents"}}></span>
-          <button id="scoreOpen" type="button">导入文件</button><span id="scoreUndoFileHost" style={{display:"contents"}}></span>
+          <span data-audio-control="scoreOpen" style={{display:"contents"}} /><span id="scoreUndoFileHost" style={{display:"contents"}}></span>
         </div>
-        <input id="scoreFile" type="file" accept=".png,.jpg,.jpeg,.pdf,.musicxml,.xml,.mid,.midi,.mp3,.wav,.m4a,image/png,image/jpeg,application/pdf,application/vnd.recordare.musicxml+xml,audio/midi,audio/mpeg,audio/wav,audio/mp4" hidden />
-        <input id="scoreAudioFile" type="file" accept=".mp3,.wav,.m4a,audio/mpeg,audio/wav,audio/mp4" hidden />
+        <span data-audio-control="scoreFile" style={{display:"contents"}} />
+        <span data-audio-control="scoreAudioFile" style={{display:"contents"}} />
       </header>
       <div id="scoreImportStatusHost"></div>
       <div id="scorePlayback" className="score-transport">
@@ -20,9 +20,9 @@ export function ScorePage() {
           <span id="scorePreferencesHost" style={{display:"contents"}}></span>
         </div>
         <div className="score-tools">
-          <label id="scoreTempoField" hidden>起始速度 <input id="scoreTempo" type="number" min="10" max="400" step="1" placeholder="BPM" /></label>
+          <label id="scoreTempoField" hidden>起始速度 <span data-audio-control="scoreTempo" style={{display:"contents"}} /></label>
           <span id="scoreImportHost" style={{display:"contents"}}></span>
-          <button id="scoreOpenAudio" type="button">导入音频</button>
+          <span data-audio-control="scoreOpenAudio" style={{display:"contents"}} />
           <details id="scoreExportMenu" className="score-export-menu" hidden>
             <summary>导出乐谱</summary>
             <div className="score-tools">
@@ -69,14 +69,14 @@ export function ScorePage() {
           <div className="score-tools score-type-tools">
             <div id="scoreFormat" className="score-tools" role="group" aria-label="谱面格式" hidden>
             </div>
-            <label>谱面字体 <select id="scoreFont"><option value="kai">楷体</option><option value="song">宋体</option><option value="sans">黑体</option></select></label>
-            <label>字号 <select id="scoreFontSize" defaultValue="100"><option value="85">85%</option><option value="100">100%</option><option value="115">115%</option><option value="130">130%</option><option value="150">150%</option></select></label>
+            <label>谱面字体 <span data-audio-control="scoreFont" style={{display:"contents"}} /></label>
+            <label>字号 <span data-audio-control="scoreFontSize" style={{display:"contents"}} /></label>
             <details id="scoreCreditFonts" className="score-export-menu" hidden>
               <summary>标题与署名字体</summary>
               <div className="score-tools">
-                <label>谱名 <select id="scoreTitleFont"></select></label>
-                <label>作曲 <select id="scoreComposerFont"></select></label>
-                <label>作词 <select id="scoreLyricistFont"></select></label>
+                <label>谱名 <span data-audio-control="scoreTitleFont" style={{display:"contents"}} /></label>
+                <label>作曲 <span data-audio-control="scoreComposerFont" style={{display:"contents"}} /></label>
+                <label>作词 <span data-audio-control="scoreLyricistFont" style={{display:"contents"}} /></label>
               </div>
             </details>
           </div>
@@ -89,7 +89,7 @@ export function ScorePage() {
             <p>在设备上识别前 45 秒。请按原曲填写速度；调号、拍号需对照原曲校对。</p>
           </div>
             <span id="scoreAttachHost" style={{display:"contents"}}></span>
-            <input id="scoreXmlAttachment" type="file" accept=".musicxml,.xml" hidden />
+            <span data-audio-control="scoreXmlAttachment" style={{display:"contents"}} />
           </header>
           <div id="scoreRecognition" className="score-recognition" hidden>
             <div className="score-tools">
@@ -102,9 +102,9 @@ export function ScorePage() {
           <p id="scoreDigitalEmpty">打开 MusicXML 即可显示五线谱。</p>
           <div id="scoreNotationTools" className="score-tools score-notation-tools" role="group" aria-label="数字乐谱工具" hidden>
             <span id="scoreNotationTransportHost" style={{display:"contents"}}></span>
-            <label id="scorePreviewTempoField" hidden>起始速度 <input id="scorePreviewTempo" type="number" min="10" max="400" step="1" aria-label="数字乐谱起始 BPM" /> BPM</label>
-            <button id="scoreNotationUndo" type="button" disabled>撤销</button>
-            <button id="scoreNotationRedo" type="button" disabled>重做</button>
+            <label id="scorePreviewTempoField" hidden>起始速度 <span data-audio-control="scorePreviewTempo" style={{display:"contents"}} /> BPM</label>
+            <span data-audio-control="scoreNotationUndo" style={{display:"contents"}} />
+            <span data-audio-control="scoreNotationRedo" style={{display:"contents"}} />
             <span id="scoreDigitalTools" style={{display:"contents"}}></span>
             <p id="scoreNotationStatus" role="status" hidden></p>
           </div>
@@ -127,8 +127,8 @@ export function ScorePage() {
           <h2 id="scoreKeyboardTitle">钢琴键盘</h2>
           <div className="score-tools">
             <label><input id="scoreWritingInput" type="checkbox" defaultChecked /> 录入音符</label>
-            <button id="scoreKeyboardLower" type="button" aria-label="键盘降低八度">− 八度</button>
-            <button id="scoreKeyboardRaise" type="button" aria-label="键盘升高八度">＋ 八度</button>
+            <span data-audio-control="scoreKeyboardLower" style={{display:"contents"}} />
+            <span data-audio-control="scoreKeyboardRaise" style={{display:"contents"}} />
             <output id="scoreKeyboardRange"></output>
           </div>
         </header>

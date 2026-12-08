@@ -77,19 +77,21 @@ function updateTemplateSection(time){
 function setupArrangementTemplates(){
  const sectionContainer=performanceElement('arrangementSections');
  import('./workspace-toolbar.mjs').then(({createArrangementSections})=>{
-  renderSectionChips=createArrangementSections(sectionContainer);
+  renderSectionChips=createArrangementSections(sectionContainer,chooseArrangementSection);
   renderArrangementSectionControls();
  }).catch(error=>console.error('段落工具加载失败',error));
- sectionContainer.addEventListener('click',event=>{
-  const button=event.target.closest('[data-arrange-section]');
-  if(!button || performanceInput.recording || performanceInput.preparing)return;
+}
+
+function chooseArrangementSection(index){
+  if(performanceInput.recording || performanceInput.preparing)return;
   barLoop=null;
-  loopSelection = {sections: arrangement.sections, index: Number(button.dataset.arrangeSection)};
+  loopSelection = {sections: arrangement.sections, index};
   const range = arrangementSectionRange();
   renderArrangementSectionControls();
   if (range) seekArrangementTo(range.start, true);
- });
- performanceElement('arrangementLoopBtn').addEventListener('click',()=>{
+}
+
+function toggleArrangementSectionLoop(){
   const range=arrangementSectionRange();
   if(!range || performanceInput.recording || performanceInput.preparing)return;
   barLoop=null;
@@ -100,9 +102,9 @@ function setupArrangementTemplates(){
    stopArrangementPlayback(false);
    playArrangement(offset);
   }
- });
- performanceElement('arrangementBarLoopForm')?.addEventListener('submit',event=>{
-  event.preventDefault();
+}
+
+function submitArrangementBarLoop(){
   if(layoutLocked())return;
   if(barLoop){
    barLoop=null;stopArrangementPlayback(false);renderArrangementSectionControls();return;
@@ -121,7 +123,6 @@ function setupArrangementTemplates(){
   sectionLoopEnabled=false;
   renderArrangementSectionControls();
   playArrangement((first-1)*bar);
- });
 }
 
 // Schedule a short window of notes rather than allocating an entire song's voices at once.

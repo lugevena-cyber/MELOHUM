@@ -11,61 +11,57 @@
   let source, result, activeJob, saving = false;
   const panel = el('stemPanel');
 
+  let message = '';
+  const draw = MeldWorkspaceUI.mountStemPanel(panel, {
+    pick: () => el('stemFile').click(),
+    select: file => select(file,file.name),
+    fromStudio: useStudioSource,
+    cancel: cancelSeparation,
+    start: () => void startSeparation(),
+    apply: () => void applySeparation(),
+  });
+
   function status(text) {
-    el('stemStatus').textContent = text;
-    el('stemStatus').hidden = !text;
+    message = text;
+    render();
   }
 
   function render() {
-    el('stemFromStudio').hidden = !state.audioBlob;
-    el('stemFromStudio').disabled = Boolean(activeJob) || saving;
-    el('stemChoose').disabled = Boolean(activeJob) || saving;
-    el('stemStart').disabled = !source || Boolean(activeJob) || saving;
-    el('stemCancel').hidden = !activeJob;
-    el('stemApply').hidden = !result;
-    el('stemApply').disabled = saving || Boolean(activeJob);
+    draw({
+      name:source?.name,message,busy:Boolean(activeJob)||saving,hasStudio:Boolean(state.audioBlob),
+      hasSource:Boolean(source),hasResult:Boolean(result),separating:Boolean(activeJob),
+    });
   }
 
   function select(blob, name, buffer = null) {
     source = blob ? { blob, name, buffer } : null;
     result = null;
     status('');
-    el('stemFileName').textContent = source?.name || '选择歌曲';
-    render();
   }
 
   panel.addEventListener('toggle', render);
-  el('stemChoose').addEventListener('click', () => el('stemFile').click());
-  el('stemFile').addEventListener('change', event => {
-    const file = event.target.files[0];
-    if (file) select(file, file.name);
-    event.target.value = '';
-  });
-  el('stemFromStudio').addEventListener('click', () => {
+  function useStudioSource() {
     if (!state.audioBlob) return;
     el('stemFile').value = '';
     select(state.audioBlob, state.sourceName || '创作台原声', state.audioBuffer);
-  });
-  el('stemCancel').addEventListener('click', () => {
+  }
+  function cancelSeparation() {
     activeJob?.abort();
     activeJob = null;
     status('已取消分离');
-    render();
-  });
+  }
 
-  el('stemStart').addEventListener('click', async () => {
+  async function startSeparation() {
     if (!source || activeJob || saving) return;
     if (source.blob.size > maxBytes) { status('文件超过 64 MiB，请先截取片段'); return; }
     const job = new AbortController();
     activeJob = job;
     result = null;
     status('正在读取音频…');
-    render();
     const finish = (message) => {
       if (activeJob !== job) return;
       activeJob = null;
       status(message);
-      render();
     };
     try {
       const context = getAudioContext(false);
@@ -76,6 +72,7 @@
       if (!buffer.length) { finish('文件中没有可分离的音频'); return; }
       status('正在加载分离模型…');
       const separated = await separateLocalAudio(buffer, job.signal, ({ chunk, totalChunks }) => {
+        if(activeJob!==job)return;
         status(`正在分离第 ${chunk} / ${totalChunks} 段，请保持页面打开`);
       });
       if (activeJob !== job) return;
@@ -92,13 +89,12 @@
         ? '分离超时 · ' + error.message
         : '分离失败，请尝试 WAV、M4A 或较短的录音');
     }
-  });
+  }
 
-  el('stemApply').addEventListener('click', async () => {
+  async function applySeparation() {
     if (!result || saving || activeJob || performanceInput.recording || performanceInput.preparing) return;
     if (arrangement.tracks.length + groups.length > 48) { status('编曲最多 48 条音轨，请先腾出空间'); return; }
     saving = true;
-    render();
     status('正在保存原声音轨…');
     try {
       const tracks = [];
@@ -148,5 +144,6 @@
       saving = false;
       render();
     }
-  });
+  }
+  render();
 })();

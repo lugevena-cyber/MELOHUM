@@ -38,8 +38,12 @@ function appendAssistantMessage(role,text,mode='demo',kind){
  queueBackendDocument('chats',{id:'main',messages:arrangementAssistant.messages});
 }
 function renderAssistantImages(){
- const host=assistantElement('assistantImagePreview');host.replaceChildren();host.hidden=!arrangementAssistant.images.length;
- arrangementAssistant.images.forEach((image,index)=>{const card=document.createElement('div'),preview=document.createElement('img'),remove=document.createElement('button');card.className='assistant-image-thumb';preview.src=image.dataUrl;preview.alt=image.name||`参考图片 ${index+1}`;remove.type='button';remove.textContent='×';remove.setAttribute('aria-label',`移除参考图 ${index+1}`);remove.addEventListener('click',()=>{arrangementAssistant.images.splice(index,1);renderAssistantImages();});card.append(preview,remove);host.append(card);});
+ const host=assistantElement('assistantImagePreview');
+ host.hidden=!arrangementAssistant.images.length;
+ MeldWorkspaceUI.controls.renderAssistantImages(host,arrangementAssistant.images,index=>{
+  arrangementAssistant.images.splice(index,1);
+  renderAssistantImages();
+ });
  const total=arrangementAssistant.images.length;assistantElement('assistantImagePick').textContent=total?`＋ 添加参考图（${total}/3）`:'＋ 添加参考图';
 }
 function readImageDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('读取图片失败，请重新粘贴'));reader.readAsDataURL(blob);});}
@@ -86,48 +90,40 @@ function updateAssistantReadingJump(){
  const button=assistantElement('assistantReadingLatest');
  button.disabled=reader.scrollHeight-reader.clientHeight-reader.scrollTop<24;
 }
+let updateAssistantView = null;
 function renderAssistantState(){
- if(!assistantElement('assistantStatus'))return;
- const mode=assistantElement('assistantMode').value;
+ if(!updateAssistantView)return;
+ const online=assistantElement('assistantMode').value==='online';
  const chatOnly=assistantChatOnly();
- assistantElement('assistantStatus').textContent=arrangementAssistant.busy?'正在处理…':chatOnly?
-  (mode==='online'?'通用问答 · 可咨询音色、乐理和页面操作':'通用问答需要连接在线 AI 服务'):
-  (mode==='online'?'AI 已连接 · 可答音乐与页面问题，或生成完整分轨':'本地示例模式 · 音乐问答和 AI 成曲需在线服务');
  const composing=activeAssistantTask()==='compose';
- const scope=assistantElement('assistantComposeScope');
- scope.hidden=!composing;
- for(const tab of scope.querySelectorAll('button')){
-  tab.setAttribute('aria-pressed',String(tab.dataset.composeScope===assistantComposeScope));
-  tab.disabled=arrangementAssistant.busy;
- }
+ const {busy,pending,history,lastAffected}=arrangementAssistant;
+ const recording=Boolean(performanceInput.recording);
  const prompt=assistantElement('assistantPrompt');
- const readyToApply=composing&&Boolean(arrangementAssistant.pending)&&!prompt.value.trim();
- const send=assistantElement('assistantSend');
- send.hidden=readyToApply;
- send.disabled=arrangementAssistant.busy;
- send.textContent=arrangementAssistant.busy?'正在处理…':!composing?'提交':mode==='online'?'生成草稿':'生成示例';
- prompt.placeholder=chatOnly?'例如：'+(assistantElement('assistantPageQuestions')?.firstElementChild?.textContent||'怎样使用当前页面？'):!composing?'例如：Synthwave 常用哪些和弦？':assistantComposeScope==='track'?
-  '例如：修改选中轨道的旋律，保留休止；或更换音色。':'例如：生成一首 16 小节的 Synthwave，包含主旋律、和声、贝斯和鼓。';
- for(const tab of document.querySelectorAll('[data-assistant-task]')){
-  tab.setAttribute('aria-pressed',String(tab.dataset.assistantTask===assistantTask));
-  tab.disabled=arrangementAssistant.busy;
- }
- assistantElement('assistantApply').hidden=!readyToApply;
- assistantElement('assistantPlan').hidden=!composing||!arrangementAssistant.pending;
- globalThis.MeldSingleTrack?.render();
- assistantElement('assistantUndo').disabled=!arrangementAssistant.history.length||arrangementAssistant.busy;
+ const hasPlan=composing&&Boolean(pending);
+ const showApply=hasPlan&&!prompt.value.trim();
+ const applyDisabled=!pending||busy||recording;
+ const applyLabel=arrangementAssistant.applyLabel||'应用到编曲';
  const selected=composing&&assistantComposeScope==='track'?assistantTargetTracks():[];
- const scopeStatus=assistantElement('assistantSelectedTrack');
- scopeStatus.hidden=!composing;
- scopeStatus.textContent=selected.length?`修改范围：${selected.length} 条轨道 · ${selected.map(track=>track.name).join('、')}`:assistantComposeScope==='track'?'请在时间线上选择要修改的轨道':'生成范围：全曲';
- assistantElement('assistantApply').disabled=!arrangementAssistant.pending||arrangementAssistant.busy||Boolean(performanceInput.recording);
+ const effectLabel='可让示例助手单独调整军鼓混响，或改变音色亮暗与音量';
+ updateAssistantView({
+  busy,composing,hasPlan,showApply,applyLabel,applyDisabled,effectLabel,
+  task:assistantTask,scope:assistantComposeScope,canUndo:Boolean(history.length)&&!busy,
+  canPreview:Boolean(lastAffected.length)&&!recording,
+  sendLabel:busy?'正在处理…':!composing?'提交':online?'生成草稿':'生成示例',
+  scopeLabel:selected.length?`修改范围：${selected.length} 条轨道 · ${selected.map(track=>track.name).join('、')}`:
+   assistantComposeScope==='track'?'请在时间线上选择要修改的轨道':'生成范围：全曲',
+  status:busy?'正在处理…':chatOnly?
+   (online?'通用问答 · 可咨询音色、乐理和页面操作':'通用问答需要连接在线 AI 服务'):
+   (online?'AI 已连接 · 可答音乐与页面问题，或生成完整分轨':'本地示例模式 · 音乐问答和 AI 成曲需在线服务'),
+ });
+ prompt.placeholder=chatOnly?'例如：'+(assistantElement('assistantPageQuestions')?.firstElementChild?.textContent||'怎样使用当前页面？'):
+  !composing?'例如：Synthwave 常用哪些和弦？':assistantComposeScope==='track'?
+  '例如：修改选中轨道的旋律，保留休止；或更换音色。':'例如：生成一首 16 小节的 Synthwave，包含主旋律、和声、贝斯和鼓。';
  const readingApply=assistantElement('assistantReadingApply');
- readingApply.textContent=assistantElement('assistantApply').textContent;
- readingApply.hidden=!composing||!arrangementAssistant.pending;
- readingApply.disabled=assistantElement('assistantApply').disabled;
- assistantElement('assistantPreview').disabled=!arrangementAssistant.lastAffected.length||Boolean(performanceInput.recording);
- const fx=selected?.drumEffects?.['38']||selected?.effects;
- assistantElement('assistantEffectReadout').textContent=fx?`${selected?.drumEffects?.['38']?'军鼓':'整轨'}混响 ${Math.round(fx.reverbWet*100)}% · 尾长 ${fx.reverbSeconds}s`:'可让示例助手单独调整军鼓混响，或改变音色亮暗与音量';
+ readingApply.textContent=applyLabel;
+ readingApply.hidden=!hasPlan;
+ readingApply.disabled=applyDisabled;
+ globalThis.MeldSingleTrack?.render();
 }
 async function checkAssistantConnection(){
  if(typeof location!=='undefined'&&location.protocol==='file:'){arrangementAssistant.connected=false;}else{
@@ -201,7 +197,7 @@ async function requestArrangementAssistance(message,intent){
     }
     arrangementAssistant.pending={prepared:{session,changes,affected},revision,context:{startBeat:0,bars:Math.max(...intent.trackEdits.map(edit=>edit.details.bars))}};
     assistantElement('assistantPlanLabel').textContent=`选轨草稿 · ${affected.length} 条轨道；其余保留`;
-    assistantElement('assistantApply').textContent=`应用到选中的 ${affected.length} 条轨道`;
+    arrangementAssistant.applyLabel=`应用到选中的 ${affected.length} 条轨道`;
     assistantElement('assistantChanges').replaceChildren(...changes.map(change=>{const li=document.createElement('li');li.textContent=change;return li;}));
     appendAssistantMessage('assistant',changes.join('\n'),mode,'track');return;
    }
@@ -235,7 +231,7 @@ async function requestArrangementAssistance(message,intent){
    appendAssistantMessage('assistant',plan.reply,mode,rulesDraft?'rules':'song');
    const changes=assistantElement('assistantChanges');changes.replaceChildren();for(const change of prepared.changes){const li=document.createElement('li');li.textContent=change;changes.append(li);}
    assistantElement('assistantPlan').hidden=false;assistantElement('assistantPlanLabel').textContent=rulesDraft?'规则草稿 · 应用将替换当前编曲':'完整分轨已生成 · 应用将替换当前编曲';
-   assistantElement('assistantApply').textContent='应用全曲';
+   arrangementAssistant.applyLabel='应用全曲';
    return;
   }else{
    if(intent==='chat')throw new Error(assistantChatOnly()?'在线 AI 服务连接后即可使用问答。':'在线 AI 就绪后可发送问题。现在可点击「生成示例方案」体验编曲。');
@@ -250,7 +246,7 @@ async function requestArrangementAssistance(message,intent){
    globalThis.MeldSingleTrack?.clear();
    const changes=assistantElement('assistantChanges');changes.replaceChildren();for(const change of prepared.changes){const li=document.createElement('li');li.textContent=change;changes.append(li);}
    assistantElement('assistantPlan').hidden=false;
-   assistantElement('assistantPlanLabel').textContent='示例实验方案';assistantElement('assistantApply').textContent='应用方案';
+   assistantElement('assistantPlanLabel').textContent='示例实验方案';arrangementAssistant.applyLabel='应用方案';
   }
  }catch(error){if(account!==assistantChatStorageKey())return;if(!assistantElement('assistantPrompt').value)assistantElement('assistantPrompt').value=message;appendAssistantMessage('assistant',error.name==='TimeoutError'?'请求超时，可以重新发送。':error.message,mode,'error');}
  finally{arrangementAssistant.busy=false;renderAssistantState();}
@@ -327,25 +323,36 @@ function previewAssistantExperiment(){
 }
 let placeArrangementAssistant = () => {};
 function setupArrangementAssistant(){
+ const sidebar=document.getElementById('assistantSidebar');
+ updateAssistantView=MeldWorkspaceUI.mountAssistant(sidebar,assistantElement('assistantOpenHost'),assistantElement('assistantReadingHost'),{
+  toggle:()=>setExpanded(toggle.getAttribute('aria-expanded')!=='true'),
+  open:()=>{setExpanded(true);toggle.focus();},
+  close:()=>{setExpanded(false);toggle.focus();},
+  escape:()=>{if(toggle.getAttribute('aria-expanded')==='true'){setExpanded(false);toggle.focus();}},
+  task:switchTask,
+  applySingleTrack:action=>void window.MeldSingleTrack?.act(action),
+  scope:setComposeScope,
+  example:runAssistantExample,
+  submit:submitPrompt,
+  refresh:renderAssistantState,
+  reconnect:checkAssistantConnection,
+  pickImage:()=>assistantElement('assistantImageInput').click(),
+  addImages:addAssistantImageFiles,
+  apply:applyAssistantExperiment,
+  undo:undoAssistantExperiment,
+  preview:previewAssistantExperiment,
+  openReader:()=>{reader.showModal();renderAssistantReading(true);},
+  readerClosed:()=>expandReading.focus({preventScroll:true}),
+  updateReadingJump:updateAssistantReadingJump,
+  latest:()=>{
+   readingLog.scrollTo({top:readingLog.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  },
+  readingApply:()=>{applyAssistantExperiment();if(!arrangementAssistant.pending)reader.close();},
+ });
  const reader=assistantElement('assistantReadingDialog');
  const expandReading=assistantElement('assistantExpandReading');
  const readingLog=assistantElement('assistantReadingMessages');
- readingLog.addEventListener('scroll',updateAssistantReadingJump,{passive:true});
- assistantElement('assistantReadingLatest').addEventListener('click',()=>{
-  readingLog.scrollTo({top:readingLog.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
- });
- expandReading.addEventListener('click',()=>{
-  reader.showModal();
-  renderAssistantReading(true);
- });
- reader.addEventListener('close',()=>expandReading.focus({preventScroll:true}));
- assistantElement('assistantReadingApply').addEventListener('click',()=>{
-  applyAssistantExperiment();
-  if(!arrangementAssistant.pending)reader.close();
- });
- const sidebar=document.getElementById('assistantSidebar');
  const toggle=document.getElementById('assistantSidebarToggle');
- const close=document.getElementById('assistantSidebarClose');
  const openFromToolbar=document.getElementById('arrangeOpenAssistant');
  const dock=document.getElementById('arrangementAssistantDock');
  const pageHelp={
@@ -386,12 +393,11 @@ function setupArrangementAssistant(){
   toggle.querySelector('.assistant-launcher-label').textContent=name;
   pageLabel.textContent='当前页面：'+page;
   pageLabel.hidden=badge.hidden=questions.hidden=!floating;
-  questions.replaceChildren(...examples.map(question=>{
-   const button=document.createElement('button');
-   button.type='button';button.textContent=question;
-   button.addEventListener('click',()=>{prompt.value=question;renderAssistantState();prompt.focus();});
-   return button;
-  }));
+  MeldWorkspaceUI.controls.renderAssistantQuestions(questions,examples,question=>{
+   prompt.value=question;
+   renderAssistantState();
+   prompt.focus();
+  });
   assistantElement('arrangementAIPanel').setAttribute('aria-label',name);
   sidebar.classList.toggle('assistant-floating',floating);
   sidebar.classList.toggle('assistant-docked',!floating);
@@ -399,15 +405,6 @@ function setupArrangementAssistant(){
   setExpanded(Boolean(expanded.get(view)));
   renderAssistantState();
  };
- toggle.addEventListener('click',()=>setExpanded(toggle.getAttribute('aria-expanded')!=='true'));
- openFromToolbar.addEventListener('click',()=>{setExpanded(true);toggle.focus();});
- close.addEventListener('click',()=>{setExpanded(false);toggle.focus();});
- sidebar.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&toggle.getAttribute('aria-expanded')==='true'){
-   setExpanded(false);
-   toggle.focus();
-  }
- });
  placeArrangementAssistant(state.currentView);
 
  try{const stored=JSON.parse(sessionStorage.getItem(assistantChatStorageKey())||'[]');arrangementAssistant.messages=stored.filter(item=>['user','assistant'].includes(item.role)&&typeof item.text==='string').slice(-20);}catch{}
@@ -476,9 +473,8 @@ function setupArrangementAssistant(){
   }
   requestArrangementAssistance(message,task==='chat'?'chat':'song');
  }
- assistantElement('assistantComposeScope').addEventListener('click',event=>{
-  const button=event.target.closest('[data-compose-scope]');if(!button||assistantChatOnly()||arrangementAssistant.busy)return;
-  const next=button.dataset.composeScope;
+ function setComposeScope(next){
+  if(assistantChatOnly()||arrangementAssistant.busy)return;
   if(next!==assistantComposeScope)arrangementAssistant.pending=null;
   if(next==='song')assistantTrackTargets=null;
   assistantComposeScope=next;
@@ -489,24 +485,14 @@ function setupArrangementAssistant(){
    if(!aiSelectedTracks().length)showToast('已进入选轨模式，请在编曲台点击或拖框选择轨道');
   }
   renderAssistantState();
- });
- document.querySelectorAll('[data-assistant-task]').forEach(button=>button.addEventListener('click',()=>switchTask(button.dataset.assistantTask)));
- assistantElement('assistantForm').addEventListener('submit',event=>{event.preventDefault();submitPrompt();});
- prompt.addEventListener('input',renderAssistantState);
- prompt.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();submitPrompt();}});
- assistantElement('assistantExamples').addEventListener('click',event=>{
-  const button=event.target.closest('[data-assistant-example]');if(!button||assistantChatOnly())return;
-  switchTask('compose');prompt.value=button.dataset.assistantExample;
-  if(arrangementAssistant.connected)submitPrompt();else requestArrangementAssistance(prompt.value,'song');
- });
- assistantElement('assistantApply').addEventListener('click',applyAssistantExperiment);
- assistantElement('assistantUndo').addEventListener('click',undoAssistantExperiment);
- assistantElement('assistantPreview').addEventListener('click',previewAssistantExperiment);
- assistantElement('assistantMode').addEventListener('change',renderAssistantState);
- assistantElement('assistantReconnect').addEventListener('click',checkAssistantConnection);
- assistantElement('assistantImagePick').addEventListener('click',()=>assistantElement('assistantImageInput').click());
- assistantElement('assistantImageInput').addEventListener('change',event=>{addAssistantImageFiles(event.target.files);event.target.value='';});
- assistantElement('assistantPrompt').addEventListener('paste',event=>{const files=[...event.clipboardData.items].filter(item=>item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);if(!files.length)return;event.preventDefault();const text=event.clipboardData.getData('text/plain');if(text)event.target.setRangeText(text,event.target.selectionStart,event.target.selectionEnd,'end');addAssistantImageFiles(files);});
+ }
+ function runAssistantExample(example){
+  if(assistantChatOnly())return;
+  switchTask('compose');
+  prompt.value=example;
+  if(arrangementAssistant.connected)submitPrompt();
+  else requestArrangementAssistance(prompt.value,'song');
+ }
  renderAssistantImages();
  checkAssistantConnection();
 }

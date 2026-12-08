@@ -1,14 +1,16 @@
 (() => {
  const el=id=>document.getElementById(id);
- const shortcuts=[...document.querySelectorAll('[data-timeline-panel]')];
- for(const button of shortcuts){
-  const panel=el(button.dataset.timelinePanel);
-  button.addEventListener('click',()=>{
-   const open=!panel.open;
-   for(const shortcut of shortcuts)el(shortcut.dataset.timelinePanel).open=shortcut===button&&open;
-  });
-  panel.addEventListener('toggle',()=>button.setAttribute('aria-expanded',String(panel.open)));
+ const panels=['transcriptionPanel','stemPanel','materialLibraryDetails'].map(el);
+ const redraw=MeldWorkspaceUI.controls.mountTimelinePanelButtons(el('timelinePanelButtons'),id=>{
+  const open=!el(id).open;
+  for(const panel of panels)panel.open=panel.id===id&&open;
+  refreshButtons();
+ });
+ function refreshButtons(){
+  redraw(panels.find(panel=>panel.open)?.id);
  }
+ for(const panel of panels)panel.addEventListener('toggle',refreshButtons);
+ refreshButtons();
  const scroller=document.querySelector('#arrangementView .arrangement-editor');
  scroller.addEventListener('scroll',()=>scroller.style.setProperty('--track-scroll-top',`${scroller.scrollTop}px`),{passive:true});
  const deletion=el('deleteTracksDialog');
@@ -42,12 +44,6 @@
   }
   return ids;
  }
- el('removeTracks').addEventListener('click',()=>openDelete(selectedArrangementTrack()?.id));
- el('addEmptyTrack').addEventListener('click',event=>{
-  if(layoutLocked()){showToast('请先停止分轨录制');return;}
-  if(arrangement.tracks.length>=48){showToast('最多支持 48 条音轨');return;}
-  openTrackDialog(null,event.currentTarget);
- });
  window.MeldTrackActions={openDelete};
 
  const panel=el('assistantSingleTrack'),instrumentInput=el('assistantTrackInstrument'),instrumentLabel=el('assistantTrackInstrumentLabel');
@@ -111,7 +107,7 @@
   void generateTrack(message,instrument);
   return true;
  }
- window.MeldSingleTrack={request,render:renderChoices,clear(){draft=null;pickFor='';status.textContent='';renderChoices();}};
+ window.MeldSingleTrack={request,act:applyTrackChoice,render:renderChoices,clear(){draft=null;pickFor='';status.textContent='';renderChoices();}};
  async function generateTrack(message,instrument){
   const account=assistantChatStorageKey();
   const context=assistantContext();
@@ -142,8 +138,7 @@
    if(account===assistantChatStorageKey())status.textContent=error.name==='TimeoutError'?'单轨生成超时，请重试':error.message;
   }finally{busy=false;arrangementAssistant.busy=false;renderAssistantState();}
  }
- choices.addEventListener('click',async event=>{
-  const action=event.target.closest('[data-single-track]')?.dataset.singleTrack;
+ async function applyTrackChoice(action){
   if(!action||busy||!draft||draft.account!==assistantChatStorageKey())return;
   const {material,song}=draft;
   if(action==='save'){
@@ -202,5 +197,11 @@
   if(arrangementAssistant.history.length>15)arrangementAssistant.history.shift();
   renderAssistantState();
   showToast(replace?'已替换当前音轨，可撤销':'已追加单轨，可撤销');
- });
+ }
 })();
+
+function addEmptyArrangementTrack(button){
+ if(layoutLocked()){showToast('请先停止分轨录制');return;}
+ if(arrangement.tracks.length>=48){showToast('最多支持 48 条音轨');return;}
+ openTrackDialog(null,button);
+}

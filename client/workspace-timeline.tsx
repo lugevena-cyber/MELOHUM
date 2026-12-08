@@ -19,28 +19,43 @@ type RulerTick = {position: number; measure: number; time: string};
 const color = (value: string)=>/^#[0-9a-f]{6}$/i.test(value)?value:'#9b8cff';
 const paint = (value: string)=>({'--track-color':color(value)} as CSSProperties);
 
-function TrackHeader({ row, index, armed, selected, sort }: {row: TrackView; index: number; armed: boolean; selected: boolean; sort:(id:string,delta:number)=>void}) {
+type TrackControls = {
+  edit: (id: string) => void;
+  arm: (id: string) => void;
+  rename: (id: string) => void;
+  effects: () => void;
+  voice: (id: string, button: HTMLButtonElement) => void;
+  delete: (id: string) => void;
+  mix: (id: string, kind: "mute" | "solo") => void;
+  color: (id: string, value: string) => void;
+  saveColor: () => void;
+  volume: (id: string, value: number) => void;
+  fill: (id: string) => void;
+};
+
+function TrackHeader({ row, index, armed, selected, sort, controls, selectRow }: {row: TrackView; index: number; armed: boolean; selected: boolean; sort:(id:string,delta:number)=>void; controls:TrackControls; selectRow:(id:string,restartLoop:boolean)=>void}) {
   const {track,instrument}=row;
   const {id,name}=track;
-  return <div className={`arrange-track-header${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
+  return <div className={`arrange-track-header${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}
+    onClickCapture={event=>selectRow(id,!(event.target as Element).closest('[data-track-mute],[data-track-solo],[data-track-delete]'))}>
     <button className="arrange-track-number track-order-grip" type="button" data-track-drag={id} onKeyDown={(event:KeyboardEvent<HTMLButtonElement>)=>{if(event.key==="ArrowUp"||event.key==="ArrowDown"){event.preventDefault();sort(id,event.key==="ArrowUp"?-1:1);}}} aria-label={`上下拖动排序 ${name}`} title="拖动排序；方向键上下移动">⇅<small>{String(index+1).padStart(2,'0')}</small></button>
-    <button className="arrange-track-icon" type="button" data-track-timbre={id} aria-haspopup="dialog" aria-label={`更换 ${name} 音色`} title={`更换音色 · ${instrument.name}`} dangerouslySetInnerHTML={{__html:instrument.icon}} />
+    <button className="arrange-track-icon" type="button" data-track-timbre={id} onClick={event => controls.voice(id, event.currentTarget)} aria-haspopup="dialog" aria-label={`更换 ${name} 音色`} title={`更换音色 · ${instrument.name}`} dangerouslySetInnerHTML={{__html:instrument.icon}} />
     <button className="arrange-track-copy" type="button" data-select-track="" aria-pressed={selected}>
       <strong>{name}</strong>
       <small>{track.audioClips?.length&&!track.notes.length?'原声录音':track.instrumentName||instrument.name}</small>
     </button>
-    <input className="arrange-track-color" type="color" key={color(track.color)} defaultValue={color(track.color)} data-track-color={id} aria-label={`更换 ${name} 轨道颜色`} title="更换轨道颜色" />
+    <input className="arrange-track-color" type="color" key={color(track.color)} defaultValue={color(track.color)} data-track-color={id} onInput={event => controls.color(id,event.currentTarget.value)} onChange={controls.saveColor} aria-label={`更换 ${name} 轨道颜色`} title="更换轨道颜色" />
     <div className="arrange-track-buttons">
-      <button type="button" data-track-edit={id}>编辑</button>
-      <button type="button" data-track-rename={id} title="重命名音轨" aria-label={`重命名 ${name}`}>✎</button>
-      <button type="button" data-track-arm={id} aria-label={`选择录制 ${name}`} aria-pressed={armed}>R</button>
-      <button type="button" data-track-mute={id} className={track.muted?'active':''} aria-label={`静音 ${name}`}>M</button>
-      <button type="button" data-track-solo={id} className={track.solo?'active':''} aria-label={`独奏试听 ${name}`} aria-pressed={Boolean(track.solo)} title="独奏试听 · 同时只听一轨">S</button>
-      <button type="button" data-track-fx={id} aria-label={`调整 ${name}通道效果`}>FX</button>
-      <button type="button" data-track-delete={id} aria-label={`删除 ${name}`}>×</button>
+      <button type="button" data-track-edit={id} onClick={() => controls.edit(id)}>编辑</button>
+      <button type="button" data-track-rename={id} onClick={() => controls.rename(id)} title="重命名音轨" aria-label={`重命名 ${name}`}>✎</button>
+      <button type="button" data-track-arm={id} onClick={() => controls.arm(id)} aria-label={`选择录制 ${name}`} aria-pressed={armed}>R</button>
+      <button type="button" data-track-mute={id} onClick={() => controls.mix(id, "mute")} className={track.muted?'active':''} aria-label={`静音 ${name}`}>M</button>
+      <button type="button" data-track-solo={id} onClick={() => controls.mix(id, "solo")} className={track.solo?'active':''} aria-label={`独奏试听 ${name}`} aria-pressed={Boolean(track.solo)} title="独奏试听 · 同时只听一轨">S</button>
+      <button type="button" data-track-fx={id} onClick={controls.effects} aria-label={`调整 ${name}通道效果`}>FX</button>
+      <button type="button" data-track-delete={id} onClick={() => controls.delete(id)} aria-label={`删除 ${name}`}>×</button>
     </div>
     <label className="arrange-volume"><span>音量</span>
-      <input type="range" key={track.volume} min={0} max={100} defaultValue={track.volume} data-track-volume={id} aria-label={`${name}音量`} />
+      <input type="range" key={track.volume} min={0} max={100} defaultValue={track.volume} data-track-volume={id} onInput={event => controls.volume(id,Number(event.currentTarget.value))} aria-label={`${name}音量`} />
     </label>
   </div>;
 }
@@ -64,15 +79,15 @@ function Preview({notes,audio,duration}: {notes: Note[]; audio?: Clip; duration:
   return <svg className="arrange-clip-wave" viewBox="0 0 1000 54" preserveAspectRatio="none" aria-hidden="true"><path d={path} vectorEffect="non-scaling-stroke" /></svg>;
 }
 
-const TrackLane = memo(function TrackLane({track,timeline,selected,menu,click,doubleClick}: {track: Track; timeline: Timeline; selected: boolean; menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void}) {
+const TrackLane = memo(function TrackLane({track,timeline,selected,menu,click,doubleClick,fill,selectRow}: {track: Track; timeline: Timeline; selected: boolean; menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void; fill:TrackControls["fill"];selectRow:(id:string,restartLoop:boolean)=>void}) {
   const {duration,baseBpm,bpm}=timeline;
   const {id,name}=track;
   const clips=track.audioClips??[];
   const items=regions(track.notes,clips,240/baseBpm,baseBpm/bpm,track.midiDrafts);
   const left=items.length?`clamp(2px, calc(${Math.max(...items.map(item=>item.end))/duration*100}% + 3px), calc(100% - 24px))`:'calc(100% - 24px)';
   const handles=<><span className="timeline-trim" data-region-edge="start" title="拖动裁剪左边" /><span className="timeline-trim" data-region-edge="end" title="拖动裁剪右边" /></>;
-  return <div onContextMenu={menu} onClick={click} onDoubleClick={doubleClick} className={`arrange-lane${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
-    {!items.length&&<div className="arrange-clip empty"><div className="arrange-clip-heading"><span>{name}</span></div><button className="arrange-fill-track" type="button" data-fill-track={id}>填入当前旋律</button></div>}
+  return <div onContextMenu={menu} onClickCapture={()=>selectRow(id,true)} onClick={click} onDoubleClick={doubleClick} className={`arrange-lane${selected?' selected':''}`} data-track-id={id} style={paint(track.color)}>
+    {!items.length&&<div className="arrange-clip empty"><div className="arrange-clip-heading"><span>{name}</span></div><button className="arrange-fill-track" type="button" data-fill-track={id} onClick={() => fill(id)}>填入当前旋律</button></div>}
     {items.map((item,index)=>{
       const start=Math.min(item.start/duration*100,99.6),end=Math.min(item.end/duration*100,100);
       const style={left:`${start}%`,width:`${Math.max(.4,end-start)}%`};
@@ -103,18 +118,18 @@ type TimelineView = {
   ticks: RulerTick[];
 };
 
-export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement, selection: StoreApi<{trackId:string|null}>,actions:{sort:(id:string,delta:number)=>void;menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void}) {
+export function mountTimeline(headers: HTMLElement, lanes: HTMLElement, ruler: HTMLElement, selection: StoreApi<{trackId:string|null}>,actions:{sort:(id:string,delta:number)=>void;menu:(event:MouseEvent)=>void;click:(event:MouseEvent)=>void;doubleClick:(event:MouseEvent)=>void;controls:TrackControls;selectRow:(id:string,restartLoop:boolean)=>void}) {
   const store=createStore<TimelineView>(()=>({rows:[],ticks:[]}));
   function Headers() {
     const {rows,armed}=useStore(store);
     const selected=useStore(selection,state=>state.trackId);
-    return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} sort={actions.sort} armed={row.track.id===armed} selected={row.track.id===selected}/>);
+    return rows.map((row,index)=><TrackHeader key={row.track.id} row={row} index={index} sort={actions.sort} controls={actions.controls} selectRow={actions.selectRow} armed={row.track.id===armed} selected={row.track.id===selected}/>);
   }
   function Lanes() {
     const {rows,scale}=useStore(store);
     const selected=useStore(selection,state=>state.trackId);
     if(!scale)return null;
-    return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} menu={actions.menu} click={actions.click} doubleClick={actions.doubleClick} selected={selected===track.id}/>);
+    return rows.map(({track})=><TrackLane key={track.id} track={track} timeline={scale} menu={actions.menu} click={actions.click} doubleClick={actions.doubleClick} fill={actions.controls.fill} selectRow={actions.selectRow} selected={selected===track.id}/>);
   }
   function Ruler() {
     const ticks=useStore(store,state=>state.ticks);

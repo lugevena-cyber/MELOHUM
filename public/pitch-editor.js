@@ -207,8 +207,8 @@ function setupPitchEditor() {
     }
   }
   MeldWorkspaceUI.editorInput.bindPitchEvents({
-    layer,canvas:els.melodyCanvas,blank:editorElement('startBlankBtn'),active:()=>Boolean(melodyEditor.drag),
+    layer,canvas:els.melodyCanvas,active:()=>Boolean(melodyEditor.drag),
     begin:beginPitchDrag,select:selectEditorNote,canvasDown,canvasDoubleClick,move:movePitchDrag,
-    finish:endPitchDrag,add:()=>addEditorNote(),shortcut,
+    finish:endPitchDrag,shortcut,
   });
 }

@@ -1,9 +1,23 @@
 (() => {
   const el = id => document.getElementById(id);
-  const fileInput = el('scoreFile');
-  if (!fileInput) return;
+  if (!el('scoreViewport')) return;
+  MeldWorkspaceUI.controls.mountAudioControls({
+    scorePick: audio=>el(audio?'scoreAudioFile':'scoreFile').click(),
+    scoreImport: (file,audio)=>void importScoreFile(file,audio),
+    scoreHistory: forward => void changeDigitalHistory(forward),
+    scoreOctave(delta) {
+      keyboardLow = Math.max(12, Math.min(84, keyboardLow + delta));
+      renderKeyboard();
+    },
+    scoreTypography: () => applyScoreTypography(),
+    scoreTempo: () => readPlaybackScore(),
+    scorePreviewTempo(value) {
+      el('scoreTempo').value = value;
+      readPlaybackScore();
+    },
+    scoreXmlAttachment: file => void attachMusicXml(file),
+  });
   const scoreImportStatus=MeldWorkspaceUI.score.mountScoreImportStatus(el('scoreImportStatusHost'));
-  const audioInput = el('scoreAudioFile');
   const viewport = el('scoreViewport');
   const canvas = el('scoreCanvas');
   const image = el('scoreImage');
@@ -57,15 +71,13 @@
     updateDigitalHistory();
   }
 
-  for (const [id,forward] of [['scoreNotationUndo',false],['scoreNotationRedo',true]]) {
-    el(id).addEventListener('click',async()=>{
+  async function changeDigitalHistory(forward) {
       if(writing)return;
       const previous=digitalHistory.step(forward,readDigitalSnapshot);
       if(!previous)return;
       await showDigital(previous.raw,previous.name,previous.bpm,null,false,{
         previewTempo:previous.previewTempo,preserveHistory:true,
       });
-    });
   }
 
   const correction = el('scorePitchCorrection');
@@ -196,7 +208,6 @@
     const host = notation.querySelector('.score-vex-host');
     if (host) host.style.zoom = sizeScale();
   }
-  for (const input of [fontInput,sizeInput,...creditFonts.map(({input})=>input)]) input.addEventListener('change',applyScoreTypography);
 
   function degreeMidi(degree) {
     return keyboardLow+12 + MeldScoreWriter.numberedTonic(writtenKey()).midi-60 + MeldScoreWriter.degreeOffsets[degree-1];
@@ -575,13 +586,6 @@
     rest:()=>appendWritten(),clear:clearWrittenScore,undo:undoWrittenScore,
   });
   updateWritePosition();
-  for (const [id, delta] of [['scoreKeyboardLower',-12],['scoreKeyboardRaise',12]]) {
-    el(id).addEventListener('click', () => {
-      keyboardLow = Math.max(12,Math.min(84,keyboardLow+delta));
-      renderKeyboard();
-    });
-  }
-
   function playbackStatus(message) {
     const output = el('scorePlaybackStatus');
     output.textContent = message;
@@ -870,11 +874,6 @@
   }
   renderTransportState();
   originalAudio.addEventListener('play',()=>stopTransport(false));
-  el('scoreTempo').addEventListener('change',readPlaybackScore);
-  el('scorePreviewTempo').addEventListener('change', event => {
-    el('scoreTempo').value = event.target.value;
-    readPlaybackScore();
-  });
   function changePlaybackPreference(id) {
     if (writing && id==='scoreInstrument') {
       releaseWriterKeys();
@@ -948,6 +947,8 @@
 
   const recognitionNotes = el('scoreRecognitionNotes');
   let recognitionRequest;
+  let recognitionPreview;
+  let restoringRecognition;
 
   let recognitionMessage='',recognitionFailed=false;
   const renderRecognition=MeldWorkspaceUI.scoreControls.mountScoreRecognition(el('scoreRecognizeHost'),()=>void recognizePage(),()=>{
@@ -963,8 +964,20 @@
   function resetRecognition() {
     recognitionRequest?.abort();
     recognitionRequest = null;
+    if (recognitionPreview) {
+      const previous = recognitionPreview;
+      recognitionPreview = null;
+      const restoring = showDigital(previous.raw,previous.name,previous.bpm,null,false,{
+        previewTempo:previous.previewTempo,preserveHistory:true,
+      });
+      restoringRecognition = restoring;
+      void restoring.finally(()=>{
+        if(restoringRecognition===restoring)restoringRecognition=null;
+      });
+    }
     MeldWorkspaceUI.score.renderScoreWarnings(recognitionNotes,[]);
     recognitionStatus('');
+    return restoringRecognition;
   }
 
   async function recognitionImage(item, selectedPage, preferLineDetail) {
@@ -1029,13 +1042,18 @@
       if (controller.signal.aborted) return;
       const name = item.file.name.replace(/\.[^.]+$/,'') + '-p' + selectedPage + '-draft.musicxml';
       const previous = readDigitalSnapshot();
+      recognitionPreview = previous;
       if (!await showDigital(result.musicxml,name,'',null,false,{previewTempo:100,preserveHistory:true})) throw Error('识别已完成，但草稿无法排版。请换一张图后重试。');
       if (controller.signal.aborted) return;
+      recognitionPreview = null;
       rememberDigitalEdit(previous);
       recognitionStatus('已生成第 '+selectedPage+' 页的'+(result.kind === 'numbered' ? '简谱' : '五线谱')+'识别草稿，请校对。');
       MeldWorkspaceUI.score.renderScoreWarnings(recognitionNotes,result.warnings);
     } catch (error) {
-      if (!controller.signal.aborted) recognitionStatus(error.name === 'TimeoutError' ? '识谱超时，请裁切成更小的区域后重试。' : error.message, true);
+      if (!controller.signal.aborted) {
+        resetRecognition();
+        recognitionStatus(error.name === 'TimeoutError' ? '识谱超时，请裁切成更小的区域后重试。' : error.message, true);
+      }
     } finally {
       if (recognitionRequest === controller) {
         recognitionRequest = null;
@@ -1277,33 +1295,34 @@
     }
   }
 
-  const attach = el('scoreXmlAttachment');
-  attach.addEventListener('change', async () => {
-    const file = attach.files[0];
-    attach.value = '';
+  async function attachMusicXml(file) {
     if (!file || !['image','pdf'].includes(source?.type)) return;
     const original = source;
+    const restoring = resetRecognition();
+    const ticket = scoreImportStatus.begin('正在打开对应的 MusicXML…');
     try {
       if (!/\.(?:musicxml|xml)$/i.test(file.name)) throw Error('请选择 MusicXML 文件。');
       const digital = await loadSource(file);
       dispose(digital);
-      if (original === source) {
-        resetRecognition();
-        await showDigital(digital.raw, file.name);
-      }
+      await restoring;
+      if (!ticket.current() || original !== source) return;
+      status('');
+      await showDigital(digital.raw, file.name);
     } catch (error) {
-      if (original === source) status(error.message, true);
+      if (ticket.current() && original === source) status(error.message, true);
     }
-  });
+  }
   async function importScoreFile(file,isAudio) {
     if (isAudio && !/\.(mp3|wav|m4a)$/i.test(file.name)) {
       status('请选择 MP3、WAV 或 M4A 音频文件。',true);
       return;
     }
     audioRecognition?.abort();
+    const restoring = resetRecognition();
     const ticket=scoreImportStatus.begin(isAudio ? '正在导入音频…' : '正在打开文件…');
     try {
       const next = await loadSource(file);
+      await restoring;
       if (!ticket.current()) { dispose(next); return; }
       dispose(previousImport?.source);
       previousImport={source,digital:writing?previousDigital:readDigitalSnapshot()};
@@ -1376,8 +1395,6 @@
   }
   refreshUndoImport();
 
-  MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpen'),fileInput,file=>void importScoreFile(file,false));
-  MeldWorkspaceUI.scoreViewport.bindScoreFilePicker(el('scoreOpenAudio'),audioInput,file=>void importScoreFile(file,true));
   const updateOriginalTools=MeldWorkspaceUI.score.mountOriginalScoreTools(el('scoreTools'),viewport,scoreView,change=>{
     if(!source?.pages)return;
     if(recognitionRequest)resetRecognition();
@@ -1397,7 +1414,7 @@
     {id:'scoreXmlExport',label:'MusicXML',run:exportXml,disabled:true},
     {id:'scorePrint',label:'打印 / 存为 PDF',run:printScore,disabled:true},
     {id:'scoreMidi',label:'下载 MIDI',run:exportMidi,disabled:true},
-    {id:'scoreAttach',label:'打开对应 MusicXML',run:()=>attach.click(),hidden:true},
+    {id:'scoreAttach',label:'打开对应 MusicXML',run:()=>el('scoreXmlAttachment').click(),hidden:true},
   ])MeldWorkspaceUI.scoreControls.mountScoreCommand(el(command.id+'Host'),command);
 
   function applyNotationZoom() {

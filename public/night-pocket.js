@@ -17,9 +17,13 @@
     lead: { name: "钢琴主旋律", instrument: "piano", color: "#c4b3ef" }
   };
   const mix = document.getElementById("nightPocketMix");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("loadNightPocketBtn", { loadNightPocketBtn: () => loadDemo(false) });
   const load = document.getElementById("loadNightPocketBtn");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("editNightPocketBtn", { editNightPocketBtn: () => loadDemo(true) });
   const edit = document.getElementById("editNightPocketBtn");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("restoreNightPocketBtn", { restoreNightPocketBtn: () => restoreDemo() });
   const restore = document.getElementById("restoreNightPocketBtn");
+  MeldWorkspaceUI.controls.mountWorkspaceControl("undoNightPocketPhrase", { undoNightPocketPhrase: () => undoPhraseEdit() });
   const undoPhrase = document.getElementById("undoNightPocketPhrase");
   const status = document.getElementById("nightPocketStatus");
   if (!mix || !load || !edit || !restore || !undoPhrase || !status) return;
@@ -318,17 +322,15 @@
   mix.addEventListener("error", () => {
     status.textContent = "成品试听未能打开，请刷新页面后再试。";
   });
-  load.addEventListener("click", () => loadDemo(false));
-  edit.addEventListener("click", () => loadDemo(true));
-  restore.addEventListener("click", () => {
+  function restoreDemo() {
     if (cannotLoad()) {
       status.textContent = "请先结束录音，再恢复编曲。";
       return;
     }
     restoreBeforeTemplate();
     if (!isDemo(arrangement.templateMeta?.id)) status.textContent = "已恢复载入前的编曲。";
-  });
-  undoPhrase.addEventListener("click", () => {
+  }
+  function undoPhraseEdit() {
     if (!phraseUndo || cannotLoad()) return;
     if (phraseUndo.account !== accountStorageKey("meld.template-backup.v1") ||
         phraseUndo.after !== MeldArrangementAI.fingerprint(arrangementTemplateSnapshot())) {
@@ -342,7 +344,7 @@
     persistArrangement();
     renderArrangement();
     status.textContent = "已撤销乐句调整。";
-  });
+  }
   globalThis.MeldNightPocket = { hasAsset, readAsset, pausePreview, updateRestore,
     loadEditable: assetId => loadDemo(true, assetId),
     canUpgradePhrasing: () => arrangement.templateMeta?.id === priorEditableId };

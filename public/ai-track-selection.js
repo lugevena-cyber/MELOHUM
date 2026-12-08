@@ -27,13 +27,12 @@ function setAiTrackSelectionTool(enabled){
  document.getElementById('aiTrackSelectTool')?.setAttribute('aria-pressed',String(enabled));
  for(const host of [els.arrangementTrackHeaders,els.arrangementLanes])host.classList.toggle('ai-select-tool',enabled);
 }
-function setupAiTrackSelection(){
- const tool=document.getElementById('aiTrackSelectTool');
- tool.addEventListener('click',()=>{
-  if(arrangementAssistant.busy)return;
-  setAiTrackSelectionTool(!aiTrackSelection.enabled);
- });
- document.getElementById('clearAllArrangementTracks').addEventListener('click',()=>{
+function toggleAiTrackSelection(){
+ if(!arrangementAssistant.busy)setAiTrackSelectionTool(!aiTrackSelection.enabled);
+ setTimelineScissors(false);
+}
+
+function clearArrangementTracksFromToolbar(){
   if(arrangementAssistant.busy||layoutLocked()){showToast('请先结束录制或等待当前 AI 请求完成');return;}
   const ids=new Set(arrangement.tracks.map(track=>track.id));
   if(!ids.size){showToast('当前没有音轨');return;}
@@ -44,7 +43,9 @@ function setupAiTrackSelection(){
    setAiTrackSelectionTool(false);
    showToast('已清空音轨，可撤销');
   }
- });
+}
+
+function setupAiTrackSelection(){
  for(const host of [els.arrangementTrackHeaders,els.arrangementLanes]){
   let drag=null,suppress=false;
   host.addEventListener('pointerdown',event=>{

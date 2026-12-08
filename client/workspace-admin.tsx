@@ -122,17 +122,24 @@ function AnnouncementPanel({refreshUnread}:{refreshUnread:()=>void}) {
   </section>;
 }
 
-export function mountAdmin(dialog:HTMLDialogElement,button:HTMLButtonElement,refreshUnread:()=>void) {
+export function mountAdmin(dialog:HTMLDialogElement,launcher:HTMLElement,refreshUnread:()=>void) {
   const root=createRoot(dialog);
   let revision=0;
-  button.addEventListener('click',()=>{
+  function open(){
     if(dialog.open)return;
     flushSync(()=>root.render(<Fragment key={++revision}>
       <header><h2 id="adminOverviewTitle">Melohum 管理台</h2><form method="dialog"><button type="submit" autoFocus>关闭</button></form></header>
       <OverviewPanel/><UsagePanel/><AnnouncementPanel refreshUnread={refreshUnread}/>
     </Fragment>));
     dialog.showModal();
-  });
+  }
   dialog.addEventListener('close',()=>{if(!dialog.open)root.render(null);});
+  const trigger=createRoot(launcher);
+  function setVisible(visible:boolean){
+    flushSync(()=>trigger.render(<button className="outline-action" id="adminOpenBtn" type="button" hidden={!visible} onClick={open}>管理台</button>));
+    if(!visible&&dialog.open)dialog.close();
+  }
+  setVisible(false);
+  return {setVisible};
 }
 

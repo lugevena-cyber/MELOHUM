@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 const assistant=await readFile(new URL('../public/arrangement-assistant.js',import.meta.url),'utf8');
 const engine=await readFile(new URL('../public/assistant-engine.js',import.meta.url),'utf8');
 const selection=await readFile(new URL('../public/ai-track-selection.js',import.meta.url),'utf8');
-const submit=assistant.slice(assistant.indexOf(' function submitPrompt(){'),assistant.indexOf(" assistantElement('assistantComposeScope').addEventListener",assistant.indexOf(' function submitPrompt(){')));
+const submit=assistant.slice(assistant.indexOf(' function submitPrompt(){'),assistant.indexOf(" function setComposeScope",assistant.indexOf(' function submitPrompt(){')));
 const taskHelpers=assistant.slice(assistant.indexOf('const assistantChatOnly='),assistant.indexOf('function assistantReferenceText'));
 test('compose routes only by explicit selection, never by wording or recording focus',()=>{
  const tracks=[{id:'lead',name:'主旋律',instrument:'synth',notes:[{midi:60,start:1,duration:.4}]},{id:'bass',name:'贝斯',instrument:'bass',notes:[{midi:36,start:0,duration:.4}]}];

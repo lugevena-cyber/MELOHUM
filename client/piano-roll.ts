@@ -50,7 +50,11 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  let playhead=NaN;
  const directTonic=Boolean(opts.directTonic);
  host.classList.add('editable-piano-roll');
- const view=mountRollView(host,directTonic,next=>{tool=next;});
+ const view=mountRollView(host,directTonic,next=>{tool=next;},{
+  pointerDown,pointerMove,pointerEnd,doubleClick,keyDown,
+  edit:editInspector,changeKey,remove,undo,fit:fitScale,from:changeWindowStart,
+  span:changeWindowSpan,jump:jumpWindow,
+ });
  function find<T extends Element = HTMLElement>(selector: string) {
   const result = host.querySelector<T>(selector);
   if (!result) throw new Error('Missing piano-roll control: ' + selector);
@@ -118,7 +122,7 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  }
  function point(event: MouseEvent){const rect=svg.getBoundingClientRect();return {x:(event.clientX-rect.left)/rect.width*geometry.w,y:(event.clientY-rect.top)/rect.height*geometry.h};}
  function finish(cancel=false){if(!drag)return;const d=drag;drag=null;try{if(svg.hasPointerCapture(d.pointer))svg.releasePointerCapture(d.pointer);}catch{}if(cancel)replaceRollNotes(d.ref,d.before);else changed(d.before);render();}
- svg.addEventListener('pointerdown',e=>{
+ function pointerDown(e:PointerEvent){
   if(e.button!==0||locked()||drag)return;
   if (!(e.target instanceof Element)) return;
   const pianoKey=e.target.closest<SVGElement>('[data-roll-key]');
@@ -127,13 +131,13 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   if(tool==='pan')return;
   if(!target){if(tool==='draw'&&point(e).x>=geometry.left)add(e);return;}
   const index=Number(target.dataset.rollIndex);selected=index;opts.onBegin?.();const p=point(e);drag={index,ref:model,original:{...model[index]},before:snapshot(),pointer:e.pointerId,start:p,range:{...windowRange()},geometry:{...geometry},pitchMoved:false,resize:Boolean(e.target.closest('[data-roll-resize]')),moved:false};svg.setPointerCapture(e.pointerId);svg.focus({preventScroll:true});e.preventDefault();render();
- });
- svg.addEventListener('pointermove',e=>{if(!drag||e.pointerId!==drag.pointer)return;if(locked()){finish(true);return;}const p=point(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;drag.pitchMoved ||= Math.abs(dy)>.01;const next=moveNote(drag.original,dx,opts.lanes?0:dy,drag.geometry,opts.getKey?.(),{resize:drag.resize,maxTime:opts.maxTime||7200,grid:grid.checked?60/(opts.getBpm?.()||84)/4:0,lanes:opts.lanes,pitchMoved:drag.pitchMoved});if(opts.lanes&&!drag.resize){const ordered=[...opts.lanes].sort((a,b)=>b-a);next.midi=ordered[clamp(ordered.indexOf(drag.original.midi)+Math.round(dy/44),0,ordered.length-1)];if(next.midi!==drag.original.midi)next.manualEdited=true;}Object.assign(model[drag.index],next);status.textContent=`落音 ${opts.lanes?(opts.laneNames?.[next.midi]||label(next.midi)):label(next.midi)} · ${next.start.toFixed(3)} 秒`;render();});
- for(const event of ['pointerup','pointercancel','lostpointercapture'] as const)svg.addEventListener(event,e=>{if(drag&&drag.pointer===e.pointerId)finish(event!=='pointerup');});
+ }
+ function pointerMove(e:PointerEvent){if(!drag||e.pointerId!==drag.pointer)return;if(locked()){finish(true);return;}const p=point(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;drag.pitchMoved ||= Math.abs(dy)>.01;const next=moveNote(drag.original,dx,opts.lanes?0:dy,drag.geometry,opts.getKey?.(),{resize:drag.resize,maxTime:opts.maxTime||7200,grid:grid.checked?60/(opts.getBpm?.()||84)/4:0,lanes:opts.lanes,pitchMoved:drag.pitchMoved});if(opts.lanes&&!drag.resize){const ordered=[...opts.lanes].sort((a,b)=>b-a);next.midi=ordered[clamp(ordered.indexOf(drag.original.midi)+Math.round(dy/44),0,ordered.length-1)];if(next.midi!==drag.original.midi)next.manualEdited=true;}Object.assign(model[drag.index],next);status.textContent=`落音 ${opts.lanes?(opts.laneNames?.[next.midi]||label(next.midi)):label(next.midi)} · ${next.start.toFixed(3)} 秒`;render();}
+ function pointerEnd(e:PointerEvent,cancel:boolean){if(drag&&drag.pointer===e.pointerId)finish(cancel);}
  const blur=()=>finish(true);window.addEventListener('blur',blur);
  function add(event?: MouseEvent){if(locked())return;opts.onBegin?.();const before=snapshot(),r=windowRange(),p=event?point(event):null,start=p?r.from+(p.x-geometry.left)/geometry.width*r.duration:r.from,midi=p?(opts.lanes?[...opts.lanes].sort((a,b)=>b-a)[clamp(Math.round((p.y-geometry.top)/44),0,opts.lanes.length-1)]:geometry.high-(p.y-geometry.top)/24):(opts.defaultMidi??60);const n: PianoRollNote={midi:opts.lanes?opts.lanes.reduce((b,v)=>Math.abs(v-midi)<Math.abs(b-midi)?v:b):snapPitch(midi,opts.getKey?.()),start:clamp(start,0,opts.maxTime||7200),duration:Math.min(.5,60/(opts.getBpm?.()||84)),confidence:1,manualEdited:true};if(grid.checked){const step=60/(opts.getBpm?.()||84)/4;n.start=Math.round(n.start/step)*step;}if(opts.lanes){n.category=drumCategories[n.midi];n.name=opts.laneNames?.[n.midi]||label(n.midi);}n.start=Math.min(n.start,Math.max(0,(opts.maxTime||7200)-n.duration));model.push(n);selected=model.length-1;changed(before);render();}
- svg.addEventListener('dblclick',e=>{if(tool==='move'&&point(e).x>=geometry.left&&e.target instanceof Element&&!e.target.closest('[data-roll-index]'))add(e);});
- for(const field of [pitch,startField,durationField,slide])field.onchange=()=>{
+ function doubleClick(e:MouseEvent){if(tool==='move'&&point(e).x>=geometry.left&&e.target instanceof Element&&!e.target.closest('[data-roll-index]'))add(e);}
+ function editInspector(field:HTMLInputElement|HTMLSelectElement){
   const note=model[selected];if(locked()||!note)return;
   const before=snapshot(),limit=opts.maxTime||7200;
   opts.onBegin?.();
@@ -142,12 +146,11 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   if(field===startField&&field.value!=='')note.start=clamp(Number(field.value),0,limit-note.duration);
   if(field===durationField&&field.value!=='')note.duration=clamp(Number(field.value),.01,Math.max(.01,limit-note.start));
   note.manualEdited=true;changed(before);render();
- };
+ }
  function remove(){if(locked()||selected<0)return;opts.onBegin?.();const before=snapshot();model.splice(selected,1);selected=Math.min(selected,model.length-1);changed(before);render();}
  function undo(forward=false){if(locked()||drag)return;const before=history.step(forward,model);if(!before)return;opts.onBegin?.();replaceRollNotes(model,before);selected=Math.min(selected,model.length-1);opts.onChange?.();render();}
- find('[data-roll-delete]').onclick=remove;find('[data-roll-undo]').onclick=()=>undo();find('[data-roll-redo]').onclick=()=>undo(true);
- for(const el of [tonic,mode])el.addEventListener('change',()=>{opts.setKey?.(key({tonic:tonic.value,mode:mode.value}));render();});
- find('[data-roll-fit-scale]').onclick=()=>{
+ function changeKey(){opts.setKey?.(key({tonic:tonic.value,mode:mode.value}));render();}
+ function fitScale(){
   if(locked()||opts.lanes)return;
   const before=snapshot(),scale=opts.getKey?.();
   let count=0;
@@ -162,9 +165,20 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   }
   if(count){opts.onBegin?.();changed(before);render();}
   status.textContent=count?`已调整 ${count} 个音符，可撤销。`:'本轨音符已在所选音阶中。';
- };
- from.onchange=()=>{windowStart=clamp(Number(from.value)||0,0,7200);render();};const spanControl=find<HTMLSelectElement>('[data-roll-span]');spanControl.onchange=()=>{const span=Number(spanControl.value),n=model[selected];if(n&&n.start<windowStart+windowLength&&n.start+n.duration>windowStart)windowStart=Math.max(0,n.start-span*.25);windowLength=span;render();};find('[data-roll-prev]').onclick=()=>{windowStart=Math.max(0,windowStart-windowLength);render();};find('[data-roll-next]').onclick=()=>{windowStart=Math.min(7200-windowLength,windowStart+windowLength);render();};
- svg.addEventListener('keydown',e=>{if(locked())return;if(e.key==='Escape'){finish(true);return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove();return;}if(selected<0||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const before=snapshot(),n=model[selected];opts.onBegin?.();if(e.key==='ArrowLeft'||e.key==='ArrowRight')n.start=clamp(n.start+(e.key==='ArrowRight'?1:-1)*.01,0,Math.max(0,(opts.maxTime||7200)-n.duration));else{const d=e.key==='ArrowUp'?1:-1;if(opts.lanes){const sorted=[...opts.lanes].sort((a,b)=>a-b);n.midi=sorted[clamp(sorted.indexOf(n.midi)+d,0,sorted.length-1)];}else{let next=n.midi+d;while(next>0&&next<127&&!inScale(next,opts.getKey?.()))next+=d;n.midi=snapPitch(next,opts.getKey?.(),d);}}n.manualEdited=true;changed(before);render();});
+ }
+ function changeWindowStart(){windowStart=clamp(Number(from.value)||0,0,7200);render();}
+ const spanControl=find<HTMLSelectElement>('[data-roll-span]');
+ function changeWindowSpan(){
+  const span=Number(spanControl.value),note=model[selected];
+  if(note&&note.start<windowStart+windowLength&&note.start+note.duration>windowStart)windowStart=Math.max(0,note.start-span*.25);
+  windowLength=span;
+  render();
+ }
+ function jumpWindow(direction:number){
+  windowStart=clamp(windowStart+direction*windowLength,0,7200-windowLength);
+  render();
+ }
+ function keyDown(e:KeyboardEvent){if(locked())return;if(e.key==='Escape'){finish(true);return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove();return;}if(selected<0||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const before=snapshot(),n=model[selected];opts.onBegin?.();if(e.key==='ArrowLeft'||e.key==='ArrowRight')n.start=clamp(n.start+(e.key==='ArrowRight'?1:-1)*.01,0,Math.max(0,(opts.maxTime||7200)-n.duration));else{const d=e.key==='ArrowUp'?1:-1;if(opts.lanes){const sorted=[...opts.lanes].sort((a,b)=>a-b);n.midi=sorted[clamp(sorted.indexOf(n.midi)+d,0,sorted.length-1)];}else{let next=n.midi+d;while(next>0&&next<127&&!inScale(next,opts.getKey?.()))next+=d;n.midi=snapPitch(next,opts.getKey?.(),d);}}n.manualEdited=true;changed(before);render();}
  function setPlayhead(time: number){
   playhead=time;const line=svg.querySelector('[data-roll-cursor]'),r=windowRange();
   if(line){line.setAttribute('visibility',time>=r.from&&time<=r.from+r.duration?'visible':'hidden');if(Number.isFinite(time))line.setAttribute('transform',`translate(${geometry.x(time)-geometry.left} 0)`);}

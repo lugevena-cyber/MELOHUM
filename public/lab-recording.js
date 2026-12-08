@@ -19,6 +19,8 @@ function recordLabKeyboardNote(take, midi, velocity, when, duration) {
   return releasedAt => { note.duration = Math.max(.01, releasedAt - when); };
 }
 
+let labRecordingActions;
+
 function setupLabRecording() {
   const button = document.getElementById("labRecordButton");
   const save = document.getElementById("labSaveRecording");
@@ -43,12 +45,12 @@ function setupLabRecording() {
     for(const element of [player,download,midiDownload,save,nameField,discard])element.hidden=true;
   }
 
-  discard.addEventListener("click",()=>{
+  function discardRecording() {
     if(saving||!finished)return;
     if(!finished.materialId&&!window.confirm("清除这段尚未入库的录音预览？"))return;
     releasePreview();
     status.textContent="已清除录音预览";
-  });
+  }
 
   const recordingName = take => nameInput.value.trim() || take.defaultName;
   const fileName = take => recordingName(take).replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "") || "Melohum-即兴录音";
@@ -58,8 +60,7 @@ function setupLabRecording() {
     save.textContent = finished.materialId ? "保存新名称" : "保存到编曲素材库";
     save.hidden = Boolean(finished.materialId && finished.savedName === recordingName(finished));
   };
-  nameInput.addEventListener("input", updateDownloads);
-  midiDownload.addEventListener("click", () => {
+  function downloadMidi() {
     const take = finished;
     if (!take?.notes.length) return;
     const {instrument, bpm, notes} = take;
@@ -71,9 +72,9 @@ function setupLabRecording() {
     link.download = fileName(take) + ".mid";
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-  });
+  }
 
-  button.addEventListener("click", async () => {
+  async function toggleRecording() {
     if (labRecording) {
       stopLabRecording();
       return;
@@ -163,9 +164,9 @@ function setupLabRecording() {
     } finally {
       button.disabled = false;
     }
-  });
+  }
 
-  save.addEventListener("click", async () => {
+  async function saveRecording() {
     const take = finished;
     if (!take || saving) return;
     if (labRecordingOwner() !== take.owner) {
@@ -211,5 +212,6 @@ function setupLabRecording() {
       saving = save.disabled = false;
       updateDownloads();
     }
-  });
+  }
+  labRecordingActions = {discardRecording, updateDownloads, downloadMidi, toggleRecording, saveRecording};
 }

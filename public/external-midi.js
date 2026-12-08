@@ -72,13 +72,11 @@
       port.addEventListener('midimessage',receive);
       ports.add(port);
     }
-    for(const button of document.querySelectorAll('[data-midi-connect]')){
-      button.textContent=ports.size?`MIDI 已连接 · ${ports.size} 台`:'连接 MIDI 键盘';
-    }
+    MeldWorkspaceUI.controls.updateMidiConnections(ports.size);
   }
 
-  document.addEventListener('click',async event=>{
-    if(!event.target.closest('[data-midi-connect]')||connecting)return;
+  window.MeldConnectMidi=async()=>{
+    if(connecting)return;
     if(!navigator.requestMIDIAccess){showToast('此浏览器不支持 Web MIDI，请使用支持 MIDI 的浏览器');return;}
     connecting=true;
     try{
@@ -93,6 +91,6 @@
       showToast(ports.size?'MIDI 输入已就绪，编曲台可用分轨录制写入音符':'还没有检测到 MIDI 输入，请连接设备并确认系统已识别');
     }catch{showToast('无法连接 MIDI，请检查浏览器权限和设备连接');}
     finally{connecting=false;}
-  });
+  };
   window.addEventListener('blur',()=>{for(const token of notes.keys())release(token);});
 })();

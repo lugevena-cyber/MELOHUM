@@ -20,3 +20,7 @@ export * as timelineEditTools from './timeline-edit-tools';
 export { mountStudioInspector } from './studio-inspector';
 export * as scoreControls from './score-controls';
 export * as editorInput from './editor-input-events';
+
+export { mountAssistant } from "./workspace-assistant";
+export { mountStemPanel, mountTranscriptionPanel, renderTranscriptionGroups } from "./workspace-audio-tools";
+export { mountSongStudy, mountSourceLibrary, mountStemStudy, mountStemStudyLink } from "./workspace-source-study";

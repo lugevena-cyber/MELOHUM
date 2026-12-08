@@ -29,7 +29,13 @@
   }
   updateModeDescription();
  }
- el('transcriptionChoose').addEventListener('click',()=>el('transcriptionFile').click());
+ MeldWorkspaceUI.mountTranscriptionPanel(el('transcriptionPanel'),{
+  choose:()=>el('transcriptionFile').click(),
+  select:selectTranscriptionFile,describe:updateModeDescription,
+  submit:()=>void submitTranscription(),cancel:()=>controller?.abort(),
+  chooseMidi:()=>el('transcriptionMidiFile').click(),importMidi:file=>void importTranscriptionMidi(file),
+  preview:()=>void previewTranscription(),apply:applyResult,undo:undoTranscription,download:downloadTranscriptionMidi,
+ });
 
  async function transcribeLocally(file, name, signal, mode){
   const isVideo=/\.(mp4|mov)$/i.test(name)||file.type.startsWith('video/');
@@ -86,12 +92,10 @@
   el('transcriptionPanel').open=true;
   el('transcriptionPanel').scrollIntoView({block:'start'});
  };
- el('studioSongTranscription').addEventListener('click',()=>window.MeldOpenTranscription(state.audioBlob,state.sourceName||'创作台原声'));
- el('transcriptionMode').addEventListener('change',updateModeDescription);
  el('transcriptionPanel').addEventListener('toggle',()=>{
   if(previewing&&!el('transcriptionPanel').open)stopArrangementPlayback(false);
  });
- el('transcriptionFile').addEventListener('change',()=>{
+ function selectTranscriptionFile(){
   const file=el('transcriptionFile').files[0];
   if(file){
    clearResult();
@@ -100,7 +104,7 @@
   el('transcriptionFileName').textContent=file?.name||(studioAudio?'更换音频':'选择音频');
   status('');
   syncStart();
- });
+ }
  function instrumentFor(name){const n=name.toLowerCase();return /drum|percussion/.test(n)?'drum80':/bass/.test(n)?'bass':/guitar/.test(n)?'acoustic':/sax|brass|trumpet/.test(n)?'sax':/string|violin|cello/.test(n)?'strings':/synth/.test(n)?'synth':'piano';}
  function showResults(result,label){
   pending={result};
@@ -110,47 +114,31 @@
 
  function renderResults(trackIds=[]){
   const {result}=pending;
-  const soundOptions=trackIds.length?instrumentSelectOptions():'';
   const groups=result.groups.map((group,index)=>{
-   const item=document.createElement('li');
-   const name=document.createElement('strong');
-   const count=document.createElement('span');
-   name.textContent=group.name;
-   count.textContent=group.notes.length+' 个音符';
-   item.append(name,count);
-   const trackId=trackIds[index];
-   const track=arrangement.tracks.find(entry=>entry.id===trackId);
-   if(track){
-    const label=document.createElement('label');
-    const select=document.createElement('select');
-    label.textContent='音色';
-    select.setAttribute('aria-label',group.name+'音色');
-    select.innerHTML=soundOptions;
-    select.value=track.instrument;
-    select.addEventListener('change',()=>{
-     const current=arrangement.tracks.find(entry=>entry.id===trackId);
-     if(!current||performanceInput.recording||performanceInput.preparing){
-      select.value=current?.instrument||'';
-      status(current?'请先停止录音，再更换音色':'这条音轨已不在当前编曲台');
-      return;
-     }
-     const canUpdateUndo=last&&MeldArrangementAI.fingerprint(assistantSnapshot())===last.after;
-     stopArrangementPlayback(false);
-     changePerformanceInstrument(select.value,current);
-     if(canUpdateUndo)last.after=MeldArrangementAI.fingerprint(assistantSnapshot());
-    });
-    label.append(select);
-    item.append(label);
-   }
-   return item;
+   const track=arrangement.tracks.find(entry=>entry.id===trackIds[index]);
+   return {name:group.name,count:group.notes.length,trackId:track?.id,instrument:track?.instrument};
   });
-  el('transcriptionSummary').replaceChildren(...groups);
+  MeldWorkspaceUI.renderTranscriptionGroups(el('transcriptionSummary'),groups,
+   trackIds.length?instrumentSelectOptions():'',changeTranscriptionInstrument);
   el('transcriptionResults').hidden=false;
   const apply=el('transcriptionApply');
   apply.hidden=apply.disabled=Boolean(trackIds.length);
   renderRoll(result);
   el('transcriptionPreview').disabled=!result.count;
   el('transcriptionDownload').hidden=!result.midi;
+ }
+
+ function changeTranscriptionInstrument(trackId, select){
+  const current=arrangement.tracks.find(entry=>entry.id===trackId);
+  if(!current||performanceInput.recording||performanceInput.preparing){
+   select.value=current?.instrument||'';
+   status(current?'请先停止录音，再更换音色':'这条音轨已不在当前编曲台');
+   return;
+  }
+  const canUpdateUndo=last&&MeldArrangementAI.fingerprint(assistantSnapshot())===last.after;
+  stopArrangementPlayback(false);
+  changePerformanceInstrument(select.value,current);
+  if(canUpdateUndo)last.after=MeldArrangementAI.fingerprint(assistantSnapshot());
  }
 
  function renderRoll(result){
@@ -188,7 +176,7 @@
   previewing=false;
   previewButton.textContent='试听 MIDI';
  });
- previewButton.onclick=async()=>{
+ async function previewTranscription(){
   if(previewing){stopArrangementPlayback(false);return;}
   if(!pending||performanceInput.recording||performanceInput.preparing){status('请先停止录音，再试听');return;}
   stopArrangementPlayback(false);stopMelodyPlayback();stopSourcePlayback();stopMaterialOriginal();releasePerformanceKeys();
@@ -212,12 +200,9 @@
    if(token!==arrangement.audioLoadToken)return;
    stopArrangementPlayback(false);status('试听失败 · '+error.message);
   }
- };
+ }
 
- el('transcriptionImport').addEventListener('click',()=>el('transcriptionMidiFile').click());
- el('transcriptionMidiFile').addEventListener('change',async event=>{
-  const file=event.target.files[0];
-  event.target.value='';
+ async function importTranscriptionMidi(file){
   if(!file||controller||readingMidi)return;
   clearResult();
   readingMidi=true;
@@ -234,10 +219,10 @@
    el('transcriptionImport').disabled=false;
    syncStart();
   }
- });
+ }
 
- el('transcriptionForm').addEventListener('submit',async event=>{
-  event.preventDefault();if(controller||readingMidi)return;
+ async function submitTranscription(){
+  if(controller||readingMidi)return;
   const selection=el('transcriptionFile').files[0];
   const file=selection||studioAudio?.blob;
   if(!file){status('请先选择音频');return;}
@@ -262,8 +247,7 @@
    if(controller.signal.aborted)throw controller.signal.reason;
    showResults(collector.result(),'识别完成');
   }catch(e){status(e.name==='AbortError'?'已取消，当前编曲未改动':'转写失败：'+e.message);}finally{controller=null;el('transcriptionImport').disabled=false;syncStart();el('transcriptionCancel').hidden=true;}
- });
- el('transcriptionCancel').onclick=()=>controller?.abort();
+ }
  function applyResult(){
   if(!pending)return;
   const {result}=pending;
@@ -291,8 +275,7 @@
   renderResults(newTracks.map(track=>track.id));
   status(`已加入编曲 · ${newTracks.length} 条新音轨`);
  }
- el('transcriptionApply').onclick=applyResult;
- el('transcriptionUndo').onclick=()=>{
+ function undoTranscription(){
   if(!last)return;
   if(performanceInput.recording||performanceInput.preparing){status('请先停止录音');return;}
   if(MeldArrangementAI.fingerprint(assistantSnapshot())!==last.after){status('编曲台已有其他编辑，请先撤销这些编辑');return;}
@@ -305,8 +288,8 @@
   el('transcriptionUndo').hidden=true;
   if(pending===applied)renderResults();
   status('已撤销本次导入');
- };
- el('transcriptionDownload').onclick=()=>{const midi=pending?.result.midi;if(!midi)return;const bytes=typeof midi==='string'?Uint8Array.from(atob(midi),c=>c.charCodeAt(0)):midi,url=URL.createObjectURL(new Blob([bytes],{type:'audio/midi'})),a=document.createElement('a');a.href=url;a.download='Melohum-Transcription.mid';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ }
+ function downloadTranscriptionMidi(){const midi=pending?.result.midi;if(!midi)return;const bytes=typeof midi==='string'?Uint8Array.from(atob(midi),c=>c.charCodeAt(0)):midi,url=URL.createObjectURL(new Blob([bytes],{type:'audio/midi'})),a=document.createElement('a');a.href=url;a.download='Melohum-Transcription.mid';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  updateModeDescription();
  check();
 })();

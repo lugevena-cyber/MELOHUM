@@ -7,8 +7,8 @@ export function WorksPage() {
           <p className="lede">查找、试听和管理已保存的音乐项目。</p>
         </div>
         <div className="collection-actions">
-          <button className="outline-action" id="worksNewBtn" type="button">＋ 新建作品</button>
-          <button className="solid-action" id="worksSaveBtn" type="button">保存当前旋律</button>
+          <span data-audio-control="worksNewBtn" style={{display:"contents"}} />
+          <span data-audio-control="worksSaveBtn" style={{display:"contents"}} />
         </div>
       </header>
 
@@ -25,17 +25,14 @@ export function WorksPage() {
       <section className="library-panel">
         <div className="library-toolbar">
           <div className="project-filters" aria-label="作品筛选">
-            <button className="active" type="button" data-project-filter="all">全部</button>
-            <button type="button" data-project-filter="major">大调</button>
-            <button type="button" data-project-filter="minor">小调</button>
-            <button type="button" data-project-filter="unknown">未识别调性</button>
+            <span data-audio-control="projectFilters" style={{display:"contents"}} />
           </div>
           <label className="project-search">
             <svg viewBox="0 0 20 20" aria-hidden="true">
               <circle cx="8.5" cy="8.5" r="5.5" />
               <path d="m13 13 4 4" />
             </svg>
-            <input id="projectSearch" type="search" placeholder="搜索作品名称、调性或音色" />
+            <span data-audio-control="projectSearch" style={{display:"contents"}} />
           </label>
         </div>
 
@@ -45,9 +42,9 @@ export function WorksPage() {
           <h2>暂无作品</h2>
           <p>录制一段哼唱或载入示例，识别完成后就能将它保存到这里。</p>
           <div className="empty-actions">
-            <button className="outline-action" id="projectClearFilter" type="button" hidden>清除筛选</button>
-            <button className="solid-action" id="emptyBackBtn" type="button">去创作台</button>
-            <button className="outline-action" id="emptyDemoBtn" type="button">载入示例旋律</button>
+            <span data-audio-control="projectClearFilter" style={{display:"contents"}} />
+            <span data-audio-control="emptyBackBtn" style={{display:"contents"}} />
+            <span data-audio-control="emptyDemoBtn" style={{display:"contents"}} />
           </div>
         </div>
       </section>

@@ -2,33 +2,13 @@ function DeleteTracksDialog() { return <dialog className="auth-dialog" id="delet
 
 function AssistantReadingDialog() {
   return (
-    <dialog id="assistantReadingDialog" aria-labelledby="assistantReadingTitle">
-      <header>
-        <h2 id="assistantReadingTitle">AI 助手对话</h2>
-        <form method="dialog"><button type="submit" autoFocus>收起</button></form>
-      </header>
-      <div className="assistant-reading-messages" id="assistantReadingMessages" role="log" aria-label="AI 助手对话内容" tabIndex={0}></div>
-      <footer className="assistant-reading-footer">
-        <button type="button" id="assistantReadingLatest" disabled>跳到最新</button>
-        <button type="button" className="solid-action" id="assistantReadingApply" hidden>应用到编曲</button>
-      </footer>
-    </dialog>
+    <div id="assistantReadingHost" style={{display:"contents"}} />
   );
 }
 
 function HelpDialog() {
   return (
-    <dialog className="help-dialog" id="helpDialog">
-      <button className="dialog-close" id="helpCloseBtn" type="button" aria-label="关闭">×</button>
-      <p className="eyebrow"><span>HOW IT WORKS</span> / 30 SECONDS</p>
-      <h2>从一句哼唱开始</h2>
-      <ol>
-        <li><b>01</b><span><strong>捕捉</strong>点击录音键哼唱 5–20 秒，或上传已有的人声音频。</span></li>
-        <li><b>02</b><span><strong>识别</strong>音高曲线会实时出现；停止后自动计算主音、调式和音阶。</span></li>
-        <li><b>03</b><span><strong>配器</strong>选择喜欢的乐器音色，试听、调整速度、导出 MIDI。</span></li>
-      </ol>
-      <p className="dialog-tip">提示：用“嘟”或“啦”保持单音哼唱，识别效果最好。建议佩戴耳机以避免伴奏串音。</p>
-    </dialog>
+    <span data-audio-control="helpDialog" style={{display:"contents"}} />
   );
 }
 

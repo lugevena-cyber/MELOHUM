@@ -10,15 +10,8 @@ export function StudioPage() {
         </div>
 
         <div className="studio-heading-actions">
-          <button className="solid-action" id="studioOpenAssistant" type="button">AI 成曲</button>
-        <button className="key-summary" id="keySummary" type="button" aria-label="查看调性分析">
-          <span className="key-summary-label">当前调性</span>
-          <span className="key-summary-main">
-            <strong id="headerKey">等待哼唱</strong>
-            <i id="keyConfidenceDial" aria-hidden="true"></i>
-          </span>
-          <span className="key-summary-note" id="headerKeyNote">音高识别后自动填入</span>
-        </button>
+          <span data-audio-control="studioOpenAssistant" style={{display:"contents"}} />
+        <span data-audio-control="keySummary" style={{display:"contents"}} />
         </div>
       </section>
 
@@ -27,7 +20,7 @@ export function StudioPage() {
         <div className="rail-heading">
           <span>主奏音色</span>
         </div>
-        <button type="button" className="rail-instrument studio-open-instruments" id="studioOpenInstruments" aria-controls="studioInstrumentDrawer">打开音色库</button>
+        <span data-audio-control="studioOpenInstruments" style={{display:"contents"}} />
       </aside>
 
       <section className="main-stage">
@@ -38,12 +31,10 @@ export function StudioPage() {
             <span id="stageDetail">尚无旋律片段</span>
           </div>
           <div className="view-switch" aria-label="可视化视图">
-            <button className="active" id="pitchViewBtn" type="button">音高</button>
-            <button id="waveViewBtn" type="button">波形</button>
+            <span data-audio-control="pitchViewBtn" style={{display:"contents"}} />
+            <span data-audio-control="waveViewBtn" style={{display:"contents"}} />
           </div>
-          <button className="scale-snap-toggle" id="scaleSnapBtn" type="button" aria-pressed="false" title="可选：把识别结果修正为调内音；默认保留半音">
-            <i></i>识别调内音
-          </button>
+          <span data-audio-control="scaleSnapBtn" style={{display:"contents"}} />
         </header>
 
         <div className="canvas-scale-rail" id="canvasScaleRail" role="group" aria-label="试听调内和弦"></div>
@@ -59,8 +50,8 @@ export function StudioPage() {
             </span>
             <strong>轻哼一段旋律</strong>
             <p>点击右侧录音，或载入一段示例开始</p>
-            <button className="text-button" id="demoBtn" type="button">载入示例旋律 <span>↗</span></button>
-            <button className="text-button" id="startBlankBtn" type="button">从空白手写旋律 ↗</button>
+            <span data-audio-control="demoBtn" style={{display:"contents"}} />
+            <span data-audio-control="startBlankBtn" style={{display:"contents"}} />
           </div>
 
           <div className="live-note" id="liveNote" aria-live="polite">
@@ -87,7 +78,7 @@ export function StudioPage() {
           <div id="rhythmHitList" className="rhythm-hit-list"></div>
         </section>
         <section className="grand-piano-panel" id="grandPianoPanel" aria-label="真实乐器采样试听">
-          <div><small>REAL INSTRUMENT / SAMPLES</small><strong id="sampleInstrumentTitle">Grand Piano · 三角钢琴</strong><output id="grandPianoStatus" aria-live="polite">正在准备钢琴采样…</output><span id="sampleInstrumentDetail">真实琴槌起音、琴弦共鸣与自然余韵</span><a id="sampleInstrumentCredit" href="samples/grand-piano/ATTRIBUTION.txt" target="_blank" rel="noopener">采样：Alexander Holm / Salamander · CC BY 3.0</a></div><button id="grandPianoAuditionBtn" type="button">▶ 试听 Grand Piano</button>
+          <div><small>REAL INSTRUMENT / SAMPLES</small><strong id="sampleInstrumentTitle">Grand Piano · 三角钢琴</strong><output id="grandPianoStatus" aria-live="polite">正在准备钢琴采样…</output><span id="sampleInstrumentDetail">真实琴槌起音、琴弦共鸣与自然余韵</span><a id="sampleInstrumentCredit" href="samples/grand-piano/ATTRIBUTION.txt" target="_blank" rel="noopener">采样：Alexander Holm / Salamander · CC BY 3.0</a></div><span data-audio-control="grandPianoAuditionBtn" style={{display:"contents"}} />
         </section>
         <div className="timeline-strip" aria-hidden="true">
           <span>00:00</span>
@@ -97,14 +88,7 @@ export function StudioPage() {
 
         <footer className="transport">
           <div className="transport-left">
-            <button className="play-button" id="playBtn" type="button" aria-label="播放旋律" disabled>
-              <svg className="play-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8.5 5.3 19 12 8.5 18.7V5.3Z" />
-              </svg>
-              <svg className="pause-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M8 5h3v14H8zm5 0h3v14h-3z" />
-              </svg>
-            </button>
+            <span data-audio-control="playBtn" style={{display:"contents"}} />
             <div className="play-copy">
               <span id="playLabel">试听旋律</span>
               <small id="playSubLabel">先录入一段哼唱</small>
@@ -113,23 +97,13 @@ export function StudioPage() {
 
           <label className="tempo-control">
             <span>速度</span>
-            <input id="tempoInput" type="number" defaultValue="84" min="50" max="160" step="1" aria-label="速度 BPM" />
+            <span data-audio-control="tempoInput" style={{display:"contents"}} />
             <small>BPM</small>
           </label>
 
           <div className="transport-actions">
-            <button className="ghost-button" id="loopBtn" type="button" aria-pressed="false">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M4 6h9.5L11 3.5M16 14H6.5L9 16.5M14 6l2 2-2 2M6 14l-2-2 2-2" />
-              </svg>
-              循环
-            </button>
-            <button className="ghost-button" id="metronomeBtn" type="button" aria-pressed="false">
-              <svg viewBox="0 0 20 20" aria-hidden="true">
-                <path d="M7 3h6l3 14H4L7 3Zm0 8h6M10 3l-2 8" />
-              </svg>
-              节拍器
-            </button>
+            <span data-audio-control="loopBtn" style={{display:"contents"}} />
+            <span data-audio-control="metronomeBtn" style={{display:"contents"}} />
           </div>
         </footer>
       </section>
@@ -144,24 +118,14 @@ export function StudioPage() {
 
         <div className="external-input-controls">
           <label>录音输入<select id="studioAudioInput"><option value="">系统默认输入</option></select></label>
-          <button type="button" id="studioRefreshInputs">选择麦克风或音频接口</button>
+          <span data-audio-control="studioRefreshInputs" style={{display:"contents"}} />
           <label><input id="studioRawRecording" type="checkbox" /> 仅录原声</label>
           <label title="部分移动设备会自行处理降噪"><input id="studioNoiseSuppression" type="checkbox" /> 麦克风降噪</label>
           <label title="部分移动设备会自行处理回声"><input id="studioEchoCancellation" type="checkbox" /> 回声消除</label>
         </div>
         <div className="record-zone">
           <div className="record-rings" aria-hidden="true"></div>
-          <button className="record-button" id="recordBtn" type="button" aria-label="开始录音">
-            <span className="record-core">
-              <svg className="mic-icon" viewBox="0 0 28 28" aria-hidden="true">
-                <rect x="10" y="4" width="8" height="13" rx="4" />
-                <path d="M7 13.5a7 7 0 0 0 14 0M14 20.5V24M10 24h8" />
-              </svg>
-              <svg className="stop-icon" viewBox="0 0 28 28" aria-hidden="true">
-                <rect x="8" y="8" width="12" height="12" rx="2" />
-              </svg>
-            </span>
-          </button>
+          <span data-audio-control="recordBtn" style={{display:"contents"}} />
           <strong id="recordLabel">点击开始哼唱</strong>
           <span className="record-time" id="recordTime">00:00.0</span>
         </div>
@@ -170,28 +134,19 @@ export function StudioPage() {
 
         <div className="upload-separator"><span>或者</span></div>
 
-        <button className="upload-button" id="uploadBtn" type="button">
-          <svg viewBox="0 0 22 22" aria-hidden="true">
-            <path d="M11 15V3m0 0L7 7m4-4 4 4M4 13v5h14v-5" />
-          </svg>
-          <span>
-            <strong>上传音频 / 视频</strong>
-            <small>MP3、WAV、M4A、MP4、MOV · 分析前 45 秒</small>
-          </span>
-          <b>＋</b>
-        </button>
-        <input id="audioInput" type="file" accept="audio/*,video/mp4,video/quicktime,.mp4,.mov,.m4a,.aac,.wav,.mp3,.flac,.ogg,.aiff,.aif" hidden />
+        <span data-audio-control="uploadBtn" style={{display:"contents"}} />
+        <span data-audio-control="audioInput" style={{display:"contents"}} />
 
         <section className="recognition-controls" aria-label="选择输入识别方式">
-          <label>输入方式<select id="recognitionMode"><option value="vocal">人声哼唱</option><option value="instrument">模仿乐器</option></select></label>
-          <label id="recognitionInstrumentField" hidden>模仿对象（识别方式）<select id="recognitionInstrument"></select></label>
-          <label className="recognition-onset"><input id="recognitionOnsetFirst" type="checkbox" /> 按每次发声识别（如 Bang）</label>
+          <label>输入方式<span data-audio-control="recognitionMode" style={{display:"contents"}} /></label>
+          <label id="recognitionInstrumentField" hidden>模仿对象（识别方式）<span data-audio-control="recognitionInstrument" style={{display:"contents"}} /></label>
+          <label className="recognition-onset"><span data-audio-control="recognitionOnsetFirst" style={{display:"contents"}} /> 按每次发声识别（如 Bang）</label>
           <small>以第一个稳定音高为准，延音不拆分；连奏旋律可关闭。</small>
           <p id="recognitionHint">以连贯音高为主，保留自然延音与颤音。</p>
           <small>识别方式不改变回放音色；拨弦音节先识别节奏，再确定音高。</small>
           <output id="recognitionResultMode" aria-live="polite">当前结果：尚未解析</output>
-          <button id="recognitionReanalyze" type="button" disabled>按此模式重新解析原声</button>
-          <button id="recognitionUndo" type="button" title="可退回最近 5 次解析，音符编辑仍用 Ctrl / ⌘ Z" hidden>撤销解析</button>
+          <span data-audio-control="recognitionReanalyze" style={{display:"contents"}} />
+          <span data-audio-control="recognitionUndo" style={{display:"contents"}} />
         </section>
         <div className="source-player" id="sourcePlayer">
           <div className="source-player-head">
@@ -204,23 +159,21 @@ export function StudioPage() {
               <strong id="sourceFileName">我的哼唱</strong>
               <small id="sourceFileMeta">已准备好</small>
             </span>
-            <button className="source-delete" id="sourceDeleteBtn" type="button" aria-label="移除录音">×</button>
+            <span data-audio-control="sourceDeleteBtn" style={{display:"contents"}} />
           </div>
           <audio id="sourceAudio" preload="metadata"></audio>
-          <button className="source-play" id="sourcePlayBtn" type="button" aria-label="播放原始人声">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 8 5-8 5V3Z" /></svg>
-          </button>
+          <span data-audio-control="sourcePlayBtn" style={{display:"contents"}} />
         </div>
 
         <section className="studio-material-save" aria-label="保存录音与旋律">
           <output id="studioMaterialStatus" aria-live="polite">录音后可保存原声</output>
           <label className="sr-only" htmlFor="materialNameInput">录音或旋律名称</label>
-          <input id="materialNameInput" maxLength={60} placeholder="名称（选填）" />
-          <button id="saveMaterialBtn" type="button" disabled>保存录音</button>
-          <button id="downloadStudioAudio" type="button" hidden>下载原声</button>
-          <button id="studioOpenLibraryBtn" type="button">已存素材</button>
+          <span data-audio-control="materialNameInput" style={{display:"contents"}} />
+          <span data-audio-control="saveMaterialBtn" style={{display:"contents"}} />
+          <span data-audio-control="downloadStudioAudio" style={{display:"contents"}} />
+          <span data-audio-control="studioOpenLibraryBtn" style={{display:"contents"}} />
         </section>
-        <button className="upload-button" id="studioSongTranscription" type="button">转为 MIDI</button>
+        <span data-audio-control="studioSongTranscription" style={{display:"contents"}} />
 
         <ol className="processing-steps" id="processingSteps">
           <li className="active"><i></i><span>收集声音</span><b>01</b></li>
@@ -234,7 +187,7 @@ export function StudioPage() {
       <details className="instrument-shelf studio-instrument-drawer" id="studioInstrumentDrawer">
         <summary><strong>音色库</strong><small id="studioCurrentInstrument">当前音色</small></summary>
         <label className="sr-only" htmlFor="studioInstrumentSearch">搜索音色</label>
-        <input type="search" id="studioInstrumentSearch" placeholder="搜索音色（如 DX7）…" />
+        <span data-audio-control="studioInstrumentSearch" style={{display:"contents"}} />
         <div className="instrument-cards" id="instrumentCards"></div>
         <p id="studioInstrumentEmpty" hidden>没有匹配的音色</p>
       </details>

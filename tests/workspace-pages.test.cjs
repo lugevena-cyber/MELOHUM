@@ -89,7 +89,7 @@ test('unavailable history APIs do not break offline page switching',()=>{
 test('new work offers Save before clearing any unnamed melody, rhythm or arrangement',()=>{
  const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
  const helper=app.slice(app.indexOf('function hasProjectContent()'),app.indexOf('function openProjectDialog('));
- const handler=app.slice(app.indexOf('  els.worksNewBtn.addEventListener'),app.indexOf('  els.emptyBackBtn.addEventListener'));
+ const handler=app.slice(app.indexOf('  worksNewBtn:'),app.indexOf('  helpCloseBtn:'));
  for(const [notes,rhythmHits,tracks,expected] of [
   [[{}],[],[],'save'],
   [[],[{}],[],'save'],
@@ -97,16 +97,13 @@ test('new work offers Save before clearing any unnamed melody, rhythm or arrange
   [[],[],[{audioClips:[{}]}],'save'],
   [[],[],[{notes:[]}],'clear']
  ]){
-  let onNew;
   const actions=[];
   const context=vm.createContext({
    state:{notes,rhythmHits,activeProjectId:null},arrangement:{tracks},
    MeldMaterialCore:{hasContent:track=>Boolean(track.notes?.length||track.audioClips?.length)},
-   els:{worksNewBtn:{addEventListener:(_,fn)=>{onNew=fn;}}},
    showToast(){},openProjectDialog:mode=>actions.push(mode),clearSessionData:()=>actions.push('clear'),switchView(){}
   });
-  vm.runInContext(helper+handler,context);
-  onNew();
+  vm.runInContext(helper+'\n({'+handler+'}).worksNewBtn()',context);
   assert.deepEqual(actions,[expected]);
  }
 });

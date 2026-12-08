@@ -8,8 +8,8 @@ function renderPerformanceKeyboard() {
   performanceElement('arrangeKeyboardScroll').hidden = drum;
   performanceElement('arrangeOctaveControls').hidden = drum;
   const track=selectedPerformanceTrack(),sourcePads=window.MeldSourceInstruments?.drumPads?.(track?.instrumentBase||track?.instrument);
-  const pads = (sourcePads||drumPadsForKit(drumKitFromTrack(track))).map(pad => `<button class="drum-pad" type="button" data-perform-midi="${pad.midi}" aria-label="演奏${pad.name}"><strong>${pad.name}</strong><span>${pad.key}</span><small>MIDI ${pad.midi}</small></button>`).join('');
-  if(performanceElement('arrangeDrumPads').innerHTML !== pads) performanceElement('arrangeDrumPads').innerHTML = pads;
+  MeldWorkspaceUI.controls.renderPerformancePads(performanceElement('arrangeDrumPads'),
+    sourcePads||drumPadsForKit(drumKitFromTrack(track)),performanceKeyActions);
   const scale=MeldPianoRollCore.key(selectedArrangementTrack()?.noteEditKey||track?.noteEditKey||arrangement.templateMeta?.key||state.key);
   const keyboardSignature=`${performanceInput.octave}:${scale.tonic}:${scale.mode}`;
   if(performanceInput.keyboardOctave===keyboardSignature)return;
@@ -21,11 +21,10 @@ function renderPerformanceKeyboard() {
     if(black)blacks.push({midi,left:whiteCount/15*100});else{whites.push(midi);whiteCount++;}
   }
   const keyLabels=Object.fromEntries(Object.entries(LAB_KEY_MAP).map(([key,midi])=>[base+midi-60,key.toUpperCase()]));
-  const keyHtml=(midi,black,left='')=>{
-    const {note,chord,symbol}=MeldPianoRollCore.harmonyAt(harmony,midi);
-    return `<button type="button" class="performance-key ${black?'black':'white'}" data-perform-midi="${midi}" style="${black?`left:${left}%;`:''}" aria-label="演奏 ${note}${chord?' · '+chord:''}" title="${chord||note}"> <small class="performance-shortcut">${keyLabels[midi]||''}</small><span class="performance-note">${note}</span><b class="piano-chord-label">${symbol||''}</b></button>`;
-  };
-  performanceElement('arrangeKeyboard').innerHTML=whites.map(midi=>keyHtml(midi,false)).join('')+blacks.map(({midi,left})=>keyHtml(midi,true,left)).join('');
+  const keys = [...whites.map(midi=>({midi})),...blacks].map(({midi,left})=>({
+    midi,left,...MeldPianoRollCore.harmonyAt(harmony,midi),shortcut:keyLabels[midi],
+  }));
+  MeldWorkspaceUI.controls.renderPerformanceKeys(performanceElement('arrangeKeyboard'),keys,performanceKeyActions);
   performanceInput.keyboardOctave=keyboardSignature;
   performanceElement('arrangeKeyboardRange').textContent=`C${performanceInput.octave} — C${performanceInput.octave+2}`;
   performanceElement('arrangeOctaveDown').disabled=performanceInput.octave<=1;
@@ -251,33 +250,13 @@ function exportSavedProjectMidi(project) {
   showToast('已从作品卡片导出分轨 MIDI');
 }
 window.MeldPerformanceExport={exportProjectMidi:exportSavedProjectMidi};
+const performanceKeyActions = {
+  start: (pointerId,midi) => startPerformanceKey(`pointer:${pointerId}`,midi),
+  finish: pointerId => finishPerformanceKey(`pointer:${pointerId}`),
+  unlock: () => getAudioContext(),
+};
+
 function setupPerformanceKeyboard() {
-  const keyboard=performanceElement('performancePlayArea');
-  setupDrumSequencer();
-  keyboard.addEventListener('pointerdown',event=>{
-    const key=event.target.closest('[data-perform-midi]');if(!key||event.button!==0)return;
-    event.preventDefault();try{key.setPointerCapture(event.pointerId);}catch{}startPerformanceKey(`pointer:${event.pointerId}`,Number(key.dataset.performMidi));
-  });
-  keyboard.addEventListener('touchend',event=>{
-    if(event.target.closest('[data-perform-midi]'))getAudioContext();
-  },{passive:true});
-  for(const eventName of ['pointerup','pointercancel','lostpointercapture'])keyboard.addEventListener(eventName,event=>finishPerformanceKey(`pointer:${event.pointerId}`));
-  performanceElement('arrangeInputTrack').addEventListener('change',event=>selectPerformanceTrack(event.target.value));
-  performanceElement('arrangeInputInstrument').addEventListener('change',event=>changePerformanceInstrument(event.target.value));
-  performanceElement('arrangeRecordBtn').addEventListener('click',startPerformanceTake);
-  performanceElement('arrangeCancelTakeBtn').addEventListener('click',()=>stopPerformanceTake(true));
-  performanceElement('arrangeUndoTakeBtn').addEventListener('click',undoPerformanceTake);
-  performanceElement('arrangeOctaveDown').addEventListener('click',()=>changePerformanceOctave(-1));
-  performanceElement('arrangeOctaveUp').addEventListener('click',()=>changePerformanceOctave(1));
-  performanceElement('arrangeSaveBtn').addEventListener('click',()=>openProjectDialog('save',state.activeProjectId));
-  performanceElement('arrangeExportBtn').addEventListener('click',exportArrangementMidi);
-  performanceElement('arrangementExportTopBtn').addEventListener('click',exportArrangementMidi);
-  els.arrangementTrackHeaders.addEventListener('click',event=>{
-    const edit=event.target.closest('[data-track-edit]');
-    if(edit){window.MeldArrangementRoll.open(edit.dataset.trackEdit);return;}
-    const arm=event.target.closest('[data-track-arm]');
-    if(arm)selectPerformanceTrack(arm.dataset.trackArm);
-  });
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented||state.currentView!=='arrangement'||event.target.closest('input,textarea,select,[contenteditable=true]')||document.querySelector('dialog[open]')||event.ctrlKey||event.metaKey||event.altKey)return;
     const key=String(event.key||'').toLowerCase();

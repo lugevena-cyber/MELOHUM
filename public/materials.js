@@ -80,7 +80,7 @@ function renderMaterialLibrary(){
  if(!visible.some(item=>item.id===materialLibrary.selected))materialLibrary.selected=visible[0]?.id||null;
  materialElement('materialLibraryCount').textContent=String(materialLibrary.items.filter(item=>!item.deletedAt).length);
  materialElement('materialTrashToggle').setAttribute('aria-pressed',String(materialLibrary.showTrash));materialElement('materialTrashToggle').textContent=materialLibrary.showTrash?'返回素材库':'回收站';
- MeldWorkspaceUI.controls.renderMaterials(materialElement('materialList'),visible,materialLibrary.selected,formatTime);
+ MeldWorkspaceUI.controls.renderMaterials(materialElement('materialList'),visible,materialLibrary.selected,formatTime,selectMaterial);
  materialElement('materialEmpty').hidden=visible.length>0;materialElement('materialEmpty').textContent=materialLibrary.error?materialLibrary.error:!materialLibrary.db?'正在打开本机素材库…':query?'没有匹配的素材':materialLibrary.showTrash?'回收站为空':'素材库还没有片段。可从创作台“存入素材库”，或导入素材备份。';
  const item=currentMaterial(),blocked=materialLibrary.busy||Boolean(performanceInput.recording)||Boolean(performanceInput.preparing);
  const mode=materialElement('materialInsertMode');mode.querySelector('[value=audio]').disabled=!item?.audio;mode.querySelector('[value=melody]').disabled=!item?.notes.length;
@@ -102,7 +102,7 @@ function renderPlacedAudioClips(){
  const track=selectedPerformanceTrack(),element=materialElement('placedAudioClips');if(!element)return;
  MeldWorkspaceUI.controls.renderPlacedClips(element,(track?.audioClips||[]).map(clip=>({
   id:clip.id,name:clip.name,time:formatTime(clip.start*arrangement.baseBpm/arrangement.bpm),
- })),Boolean(performanceInput.recording));
+ })),Boolean(performanceInput.recording),removePlacedAudio);
 }
 function audioPeaks(buffer){const data=buffer.getChannelData(0),count=96,step=Math.max(1,Math.floor(data.length/count)),result=[];for(let i=0;i<count;i++){let peak=0;const end=Math.min(data.length,(i+1)*step);for(let j=i*step;j<end;j+=Math.max(1,Math.floor(step/250)))peak=Math.max(peak,Math.abs(data[j]||0));result.push(Math.min(1,peak));}return result;}
 async function audioDigest(blob){if(!crypto.subtle)return '';const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
@@ -205,11 +205,7 @@ function scheduleMaterialAudio(track,clip,when,timelineOffset,speedScale,end=Inf
  });
  if(source){arrangement.nodes.push(source);state.playNodes.push(source);}
 }
-function setupMaterialLibrary(){
- materialElement('saveMaterialBtn').addEventListener('click',captureStudioMaterial);
- materialElement('downloadStudioAudio').addEventListener('click',downloadStudioAudio);
- materialElement('materialNameInput').addEventListener('input',syncMaterialCaptureState);
- materialElement('materialToMidi').addEventListener('click',async()=>{
+async function transcribeCurrentMaterial(){
   const item=currentMaterial(),owner=materialLibrary.databaseName;
   if(!item?.audio||item.deletedAt)return;
   try{
@@ -218,18 +214,30 @@ function setupMaterialLibrary(){
    if(!asset?.blob)throw Error('找不到这段原声');
    window.MeldOpenTranscription(asset.blob,item.name);
   }catch(error){showToast(error.message);}
- });
- const open=()=>{switchView('arrangement');materialElement('materialLibraryDetails').open=true;materialElement('arrangementLibrary').scrollIntoView({behavior:'smooth',block:'start'});};
- materialElement('studioOpenLibraryBtn').addEventListener('click',open);materialElement('arrangeOpenLibraryBtn').addEventListener('click',()=>{materialElement('materialLibraryDetails').open=true;materialElement('arrangementLibrary').scrollIntoView({behavior:'smooth',block:'start'});});
- materialElement('materialList').addEventListener('click',event=>{const button=event.target.closest('[data-material-id]');if(button){stopMaterialOriginal();materialLibrary.selected=button.dataset.materialId;renderMaterialLibrary();}});
- materialElement('materialSearch').addEventListener('input',renderMaterialLibrary);materialElement('materialTrashToggle').addEventListener('click',()=>{materialLibrary.showTrash=!materialLibrary.showTrash;stopMaterialOriginal();renderMaterialLibrary();});
- materialElement('materialPreviewOriginal').addEventListener('click',previewMaterialOriginal);materialElement('materialPreviewMelody').addEventListener('click',previewMaterialMelody);
- materialElement('materialInsertBtn').addEventListener('click',insertSelectedMaterial);materialElement('materialUndoInsert').addEventListener('click',undoMaterialOperation);materialElement('materialRemoveBtn').addEventListener('click',toggleMaterialTrash);materialElement('materialExportBtn').addEventListener('click',exportMaterial);
- materialElement('materialImportBtn').addEventListener('click',()=>materialElement('materialImportInput').click());materialElement('materialImportInput').addEventListener('change',event=>{const file=event.target.files?.[0];importMaterial(file);event.target.value='';});
- materialElement('materialInsertAt').addEventListener('change',()=>{materialElement('materialInsertBar').disabled=materialElement('materialInsertAt').value!=='bar';});
- materialElement('materialInsertMode').addEventListener('change',renderMaterialLibrary);materialElement('materialInsertTarget').addEventListener('change',event=>{materialElement('materialUseTimbre').checked=event.target.value==='new';renderMaterialLibrary();});
- materialElement('placedAudioClips').addEventListener('click',event=>{const button=event.target.closest('[data-remove-audio]');if(button)removePlacedAudio(button.dataset.removeAudio);});
- window.addEventListener('beforeunload',stopMaterialOriginal);refreshMaterialLibrary();syncMaterialCaptureState();
+}
+
+function openMaterialLibrary(fromStudio){
+ if(fromStudio)switchView('arrangement');
+ materialElement('materialLibraryDetails').open=true;
+ materialElement('arrangementLibrary').scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+function toggleMaterialTrashView(){
+ materialLibrary.showTrash=!materialLibrary.showTrash;
+ stopMaterialOriginal();
+ renderMaterialLibrary();
+}
+
+function selectMaterial(id){
+ stopMaterialOriginal();
+ materialLibrary.selected=id;
+ renderMaterialLibrary();
+}
+
+function setupMaterialLibrary(){
+ window.addEventListener('beforeunload',stopMaterialOriginal);
+ refreshMaterialLibrary();
+ syncMaterialCaptureState();
 }
 function cloneArrangementTrackData(track){return MeldMaterialCore.clone(track);}
 function materialTrackLabel(track){const clips=track.audioClips?.length||0;return [track.notes.length?`${track.notes.length} NOTES`:'',clips?`${clips} AUDIO`:''].filter(Boolean).join(' + ')||'EMPTY';}

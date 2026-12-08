@@ -6,13 +6,7 @@ export function WorkspaceShell({children}: {children: ReactNode}) {
     <div className="page-noise" aria-hidden="true"></div>
     <div className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="Melohum 首页">
-          <span className="brand-mark" aria-hidden="true"><img src="brand/melohum-circle.svg" alt="" width="48" height="48" decoding="async" fetchPriority="high" /></span>
-          <span className="brand-copy">
-            <strong>Melohum</strong>
-            <small>哼唱作曲工作台</small>
-          </span>
-        </a>
+        <span data-audio-control="home" style={{display:"contents"}} />
 
         <nav className="main-nav" aria-label="主导航">
           <WorkspaceNav view="studio" />
@@ -20,25 +14,12 @@ export function WorkspaceShell({children}: {children: ReactNode}) {
 
         <div className="top-actions">
           <span className="save-state" id="cloudStatus"><i></i> 未连接云端</span>
-          <button className="icon-button" id="helpBtn" type="button" aria-label="使用帮助">?</button>
-          <button className="icon-button" id="inboxOpenBtn" type="button" aria-label="站内信" title="站内信" aria-haspopup="dialog" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m4 7 8 6 8-6" /></svg>
-            <span id="inboxUnread" aria-hidden="true" hidden></span>
-          </button>
-          <button className="outline-action" id="adminOpenBtn" type="button" hidden>管理台</button>
-          <button className="save-project-button" id="saveProjectBtn" type="button" disabled>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M4 3.5h10.5l1.5 1.5v11H4v-12.5ZM7 3.5v4h6v-4M7 16v-5h6v5" />
-            </svg>
-            保存作品
-          </button>
-          <button className="export-button" id="exportBtn" type="button" disabled>
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5M4 12v4h12v-4" />
-            </svg>
-            导出 MIDI
-          </button>
-          <button className="avatar" id="authBtn" type="button" aria-label="登录云端">登录</button>
+          <span data-audio-control="helpBtn" style={{display:"contents"}} />
+          <span id="workspaceInboxLauncher" style={{display:"contents"}} />
+          <span id="workspaceAdminLauncher" style={{display:"contents"}} />
+          <span data-audio-control="saveProjectBtn" style={{display:"contents"}} />
+          <span data-audio-control="exportBtn" style={{display:"contents"}} />
+          <span data-audio-control="authBtn" style={{display:"contents"}} />
         </div>
         <div id="workspaceToolbar" className="workspace-toolbar" role="region" aria-label="当前工作区工具" hidden></div>
       </header>

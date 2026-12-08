@@ -1,9 +1,9 @@
 type PitchEvents={
- layer:HTMLElement;canvas:HTMLElement;blank:HTMLElement;active:()=>boolean;
+ layer:HTMLElement;canvas:HTMLElement;active:()=>boolean;
  begin:(event:PointerEvent,index:number,action?:string)=>void;
  select:(index:number)=>void;canvasDown:(event:PointerEvent)=>void;canvasDoubleClick:(event:MouseEvent)=>void;
  move:(event:PointerEvent)=>void;finish:(event:PointerEvent|null,cancelled?:boolean)=>void;
- add:()=>void;shortcut:(event:KeyboardEvent)=>void;
+ shortcut:(event:KeyboardEvent)=>void;
 };
 
 function eventLifetime(cleanup:()=>void) {
@@ -36,7 +36,6 @@ export function bindPitchEvents(o:PitchEvents) {
   for(const event of ['pointerup','pointercancel','lostpointercapture'] as const)
    target.addEventListener(event,e=>o.finish(e,event!=='pointerup'),binding);
  }
- o.blank.addEventListener('click',o.add,binding);
  document.addEventListener('keydown',o.shortcut,binding);
 }
 

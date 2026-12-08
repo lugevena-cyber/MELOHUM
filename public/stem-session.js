@@ -13,7 +13,9 @@
  if(!document.getElementById('hongKongSessionHost'))return;
  const panel=document.createElement('section');panel.className='stem-session';panel.setAttribute('aria-label','原曲分轨研习');
  panel.className='night-pocket-demo';
- panel.innerHTML='<div class="night-pocket-info"><p class="night-pocket-meta">AI 分轨 · 六条原声音轨</p><h2>Hong Kong</h2><p>载入人声、鼓、贝斯、吉他、钢琴和其他伴奏，逐轨独奏查看分离效果。分轨可能有串音。</p><p>也可以上传自己喜欢的音乐，听听分轨后的样子。</p></div><div class="night-pocket-controls"><div class="night-pocket-actions"><button class="solid-action" id="stemSessionLoad" type="button" disabled>载入六条原声音轨</button><button class="outline-action" id="stemSessionRestore" type="button" disabled>恢复载入前编曲</button><button class="outline-action" id="stemSessionUpload" type="button">上传歌曲分轨</button></div><output id="stemSessionStatus" aria-live="polite">正在检查分轨文件…</output><button class="text-button" id="stemSessionRefresh" type="button" hidden>重试检查</button></div>';
+ MeldWorkspaceUI.mountStemStudy(panel,{
+  upload:uploadForSeparation,load:()=>void load(),refresh:()=>void refresh(),restore:restorePriorArrangement,
+ });
  const host=document.getElementById('hongKongSessionHost');host.append(panel);
  const el=id=>document.getElementById(id),status=message=>{el('stemSessionStatus').textContent=message;},backupKey=()=>accountStorageKey('meld.stems-backup.v1');let manifest=null,busy=false;
  async function refresh(){
@@ -42,14 +44,31 @@
    arrangement.tracks=pending;arrangement.bpm=manifest.bpm;arrangement.baseBpm=manifest.bpm;arrangement.duration=manifest.duration;arrangement.playhead=0;arrangement.sections=Array.from({length:Math.ceil(manifest.duration/30)},(_,i)=>({name:`${Math.floor(i*30/60)}:${String(i*30%60).padStart(2,'0')}`,start:i*30}));arrangement.templateMeta={id:'hong-kong-separated',title:manifest.title,keyName:'AI分离原声',duration:manifest.duration,bars:Math.ceil(manifest.duration*manifest.bpm/240),trackCount:6};state.activeProjectId=null;performanceInput.history=[];performanceInput.trackId=pending[0].id;els.tempoInput.value=String(manifest.bpm);persistArrangement();renderArrangement();await refreshMaterialLibrary();switchView('arrangement');el('stemSessionRestore').disabled=false;status('已载入 6 条同步原曲音频轨。点 S 独奏、M 静音、FX 调效果；六条分离音频也已存入素材库。');showToast('原曲六声部已载入编曲台');
   }catch(error){status('载入未完成：'+error.message);}finally{busy=false;el('stemSessionLoad').disabled=false;}
  }
- el('stemSessionUpload').addEventListener('click',()=>{
+ function uploadForSeparation(){
   el('stemPanel').open=true;
   el('stemPanel').querySelector('summary').focus();
   el('stemFile').click();
- });
- el('stemSessionLoad').addEventListener('click',load);el('stemSessionRefresh').addEventListener('click',refresh);
- el('stemSessionRestore').addEventListener('click',()=>{if(busy||performanceInput.recording)return;try{const old=JSON.parse(localStorage.getItem(backupKey()));if(!old)return;stopArrangementPlayback(false);Object.assign(arrangement,old);state.activeProjectId=old.activeProjectId||null;performanceInput.trackId=arrangement.tracks[0]?.id||null;persistArrangement();renderArrangement();status('已恢复载入前的编曲；分离音频仍在素材库，可再次调用。');}catch(error){status('恢复失败：'+error.message);}});
+ }
+ function restorePriorArrangement(){
+  if(busy||performanceInput.recording)return;
+  try{
+   const old=JSON.parse(localStorage.getItem(backupKey()));
+   if(!old)return;
+   stopArrangementPlayback(false);
+   Object.assign(arrangement,old);
+   state.activeProjectId=old.activeProjectId||null;
+   performanceInput.trackId=arrangement.tracks[0]?.id||null;
+   persistArrangement();
+   renderArrangement();
+   status('已恢复载入前的编曲；分离音频仍在素材库，可再次调用。');
+  }catch(error){status('恢复失败：'+error.message);}
+ }
  el('stemSessionRestore').disabled=!localStorage.getItem(backupKey());
- const link=document.createElement('button');link.type='button';link.className='text-button';link.textContent='打开原曲六声部分轨编曲台 ↗';link.addEventListener('click',()=>{switchView('arrangement');el('arrangementDemoDrawer').open=true;el('stemSessionLoad').focus();});document.querySelector('.song-study')?.append(link);
+ const linkHost=el('stemStudyLinkHost');
+ if(linkHost)MeldWorkspaceUI.mountStemStudyLink(linkHost,()=>{
+  switchView('arrangement');
+  el('arrangementDemoDrawer').open=true;
+  el('stemSessionLoad').focus();
+ });
  refresh();
 })(typeof window!=='undefined'?window:globalThis);

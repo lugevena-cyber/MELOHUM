@@ -73,6 +73,6 @@ async function auditionGrandPiano(){
  grandPianoBank.preview=true;renderGrandPianoStatus();grandPianoBank.timer=window.setTimeout(()=>{stopGrandPianoAudition();},9300);
 }
 function setupGrandPiano(){
- document.getElementById('grandPianoAuditionBtn').addEventListener('click',auditionGrandPiano);renderGrandPianoStatus();
+ renderGrandPianoStatus();
  try{if(!audioContext)audioContext=new (window.AudioContext||window.webkitAudioContext)();prepareGrandPiano(audioContext).catch(()=>{});}catch(error){grandPianoBank.error=error.message;renderGrandPianoStatus();}
 }

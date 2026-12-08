@@ -61,8 +61,33 @@ const RollKeyboard = memo(function RollKeyboard({scene}: {scene: Scene}) {
   a.scale.tonic===b.scale.tonic&&a.scale.mode===b.scale.mode&&a.audition===b.audition&&
   a.drumRows===b.drumRows&&a.laneNames===b.laneNames&&a.rows.length===b.rows.length&&a.rows.every((row,i)=>row===b.rows[i]));
 
-function RollCanvas({scene}: {scene?: Scene}) {
-  const a11y = {className:'editable-roll-canvas', tabIndex:0, role:'group', 'aria-label':'可编辑钢琴卷帘'};
+export type RollActions = {
+  pointerDown(event:PointerEvent):void;
+  pointerMove(event:PointerEvent):void;
+  pointerEnd(event:PointerEvent,cancel:boolean):void;
+  doubleClick(event:MouseEvent):void;
+  keyDown(event:KeyboardEvent):void;
+  edit(field:HTMLSelectElement | HTMLInputElement):void;
+  changeKey():void;
+  remove():void;
+  undo(forward?:boolean):void;
+  fit():void;
+  from():void;
+  span():void;
+  jump(direction:number):void;
+};
+
+function RollCanvas({scene,actions}: {scene?: Scene; actions:RollActions}) {
+  const a11y = {
+    className:'editable-roll-canvas', tabIndex:0, role:'group', 'aria-label':'可编辑钢琴卷帘',
+    onPointerDown:(event:React.PointerEvent<SVGSVGElement>)=>actions.pointerDown(event.nativeEvent),
+    onPointerMove:(event:React.PointerEvent<SVGSVGElement>)=>actions.pointerMove(event.nativeEvent),
+    onPointerUp:(event:React.PointerEvent<SVGSVGElement>)=>actions.pointerEnd(event.nativeEvent,false),
+    onPointerCancel:(event:React.PointerEvent<SVGSVGElement>)=>actions.pointerEnd(event.nativeEvent,true),
+    onLostPointerCapture:(event:React.PointerEvent<SVGSVGElement>)=>actions.pointerEnd(event.nativeEvent,true),
+    onDoubleClick:(event:React.MouseEvent<SVGSVGElement>)=>actions.doubleClick(event.nativeEvent),
+    onKeyDown:(event:React.KeyboardEvent<SVGSVGElement>)=>actions.keyDown(event.nativeEvent),
+  };
   if (!scene) return <svg {...a11y} />;
   const {clipId, left, width, w, h, x, y, from, duration, notes, selected, drumRows} = scene;
   const divisions = width<440 ? 4 : 8;
@@ -89,12 +114,16 @@ function RollCanvas({scene}: {scene?: Scene}) {
   </svg>;
 }
 
-function Tonic() {
-  return <label>主音<select data-roll-tonic="">{names.map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>;
+function Tonic({change}: {change:()=>void}) {
+  return <label>主音<select data-roll-tonic="" onChange={change}>{names.map((name,i)=><option key={i} value={i}>{name}</option>)}</select></label>;
+}
+
+function commitOnEnter(event:React.KeyboardEvent<HTMLInputElement>){
+  if(event.key==="Enter")event.currentTarget.blur();
 }
 
 export type RollTool = typeof tools[number][0];
-function RollView({directTonic,scene,options,onTool}: {directTonic:boolean;scene?:Scene;options?:PitchOptions;onTool:(tool:RollTool)=>void}) {
+function RollView({directTonic,scene,options,onTool,actions}: {directTonic:boolean;scene?:Scene;options?:PitchOptions;onTool:(tool:RollTool)=>void;actions:RollActions}) {
   const [tool,setTool]=useState<RollTool>('move');
   const pitches=options?.pitches??[];
   const ticks=scene?(scene.width<440?4:8):0;
@@ -103,40 +132,40 @@ function RollView({directTonic,scene,options,onTool}: {directTonic:boolean;scene
       <strong data-roll-title="" />
       <div className="roll-tools" role="group" aria-label="编辑工具">
         {tools.map(([id,name])=><button key={id} type="button" data-roll-tool={id} aria-pressed={id===tool} onClick={()=>{setTool(id);onTool(id);}}>{name}</button>)}
-        <button type="button" data-roll-delete="">删除</button>
-        <button type="button" data-roll-undo="">撤销</button>
-        <button type="button" data-roll-redo="">重做</button>
+        <button type="button" data-roll-delete="" onClick={actions.remove}>删除</button>
+        <button type="button" data-roll-undo="" onClick={()=>actions.undo()}>撤销</button>
+        <button type="button" data-roll-redo="" onClick={()=>actions.undo(true)}>重做</button>
       </div>
-      {directTonic&&<Tonic />}
+      {directTonic&&<Tonic change={actions.changeKey} />}
       <details>
         <summary>音阶与吸附</summary>
         <div className="roll-scale">
-          {!directTonic&&<Tonic />}
-          <label>调式<select data-roll-mode="">
+          {!directTonic&&<Tonic change={actions.changeKey} />}
+          <label>调式<select data-roll-mode="" onChange={actions.changeKey}>
             <option value="major">自然大调</option><option value="minor">自然小调</option>
             <option value="dorian">多利亚</option><option value="chromatic">半音阶（自由音高）</option>
           </select></label>
-          <button type="button" data-roll-fit-scale="">将本轨音符吸附到音阶</button>
+          <button type="button" data-roll-fit-scale="" onClick={actions.fit}>将本轨音符吸附到音阶</button>
           <label className="inline-check"><input type="checkbox" data-roll-grid="" />1/16 音符吸附</label>
         </div>
       </details>
     </div>
     <div className="roll-window">
-      <button type="button" data-roll-prev="">上一段</button><button type="button" data-roll-next="">下一段</button>
-      <label>起点（秒）<input type="number" min={0} step={.01} defaultValue={0} data-roll-from="" /></label>
-      <label>显示范围<select data-roll-span="" defaultValue={4}>{spans.map(span=><option key={span} value={span}>{span} 秒</option>)}</select></label>
+      <button type="button" data-roll-prev="" onClick={()=>actions.jump(-1)}>上一段</button><button type="button" data-roll-next="" onClick={()=>actions.jump(1)}>下一段</button>
+      <label>起点（秒）<input type="number" min={0} step={.01} defaultValue={0} data-roll-from="" onBlur={actions.from} onKeyDown={commitOnEnter} /></label>
+      <label>显示范围<select data-roll-span="" onChange={actions.span} defaultValue={4}>{spans.map(span=><option key={span} value={span}>{span} 秒</option>)}</select></label>
     </div>
     {!directTonic&&<output className="harmony-reference" data-roll-harmony="" />}
     <div className="roll-ruler" aria-hidden="true">
       {scene&&Array.from({length:ticks+1},(_,i)=><span key={i}>{(scene.from+scene.duration*i/ticks).toFixed(2)}s</span>)}
     </div>
-    <div className="roll-grid" data-tool={tool} tabIndex={0} aria-label="音高滚动区域"><RollCanvas scene={scene} /></div>
+    <div className="roll-grid" data-tool={tool} tabIndex={0} aria-label="音高滚动区域"><RollCanvas scene={scene} actions={actions} /></div>
     <output className="roll-status" aria-live="polite" />
     <div className="roll-inspector" hidden>
-      <label>音高<select data-roll-pitch="">{pitches.map(({midi,name})=><option key={midi} value={midi}>{name}</option>)}</select></label>
-      <label>起点（秒）<input type="number" min={0} step={.01} data-roll-start="" /></label>
-      <label>时长（秒）<input type="number" min={.01} step={.01} data-roll-duration="" /></label>
-      <label data-roll-slide-label="">滑音目标<select data-roll-slide="">
+      <label>音高<select data-roll-pitch="" onChange={event=>actions.edit(event.currentTarget)}>{pitches.map(({midi,name})=><option key={midi} value={midi}>{name}</option>)}</select></label>
+      <label>起点（秒）<input type="number" min={0} step={.01} data-roll-start="" onBlur={event=>actions.edit(event.currentTarget)} onKeyDown={commitOnEnter} /></label>
+      <label>时长（秒）<input type="number" min={.01} step={.01} data-roll-duration="" onBlur={event=>actions.edit(event.currentTarget)} onKeyDown={commitOnEnter} /></label>
+      <label data-roll-slide-label="">滑音目标<select data-roll-slide="" onChange={event=>actions.edit(event.currentTarget)}>
         <option value="">无滑音</option>{!options?.drumRows&&pitches.filter(({midi})=>midi!==options?.selectedMidi)
           .map(({midi,name})=><option key={midi} value={midi}>{name}</option>)}
       </select></label>
@@ -144,14 +173,14 @@ function RollView({directTonic,scene,options,onTool}: {directTonic:boolean;scene
   </>;
 }
 
-export function mountRollView(host: HTMLElement,directTonic: boolean,onTool:(tool:RollTool)=>void) {
+export function mountRollView(host: HTMLElement,directTonic: boolean,onTool:(tool:RollTool)=>void,actions:RollActions) {
   const root=createRoot(host);
   let options: PitchOptions | undefined;
-  flushSync(()=>root.render(<RollView onTool={onTool} directTonic={directTonic} />));
+  flushSync(()=>root.render(<RollView actions={actions} onTool={onTool} directTonic={directTonic} />));
   return {
     render(scene: Scene, nextOptions?: PitchOptions) {
       if(nextOptions)options=nextOptions;
-      flushSync(()=>root.render(<RollView onTool={onTool} directTonic={directTonic} scene={scene} options={options} />));
+      flushSync(()=>root.render(<RollView actions={actions} onTool={onTool} directTonic={directTonic} scene={scene} options={options} />));
     },
     destroy(){root.unmount();},
   };

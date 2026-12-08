@@ -2,8 +2,7 @@
 (function(root){
  const controller = MeldArrangementRollRuntime.createArrangementRoll({
   inline: document.getElementById('inlineRollHost'),
-  trackSelect: document.getElementById('inlineRollTrack'),
-  expand: document.getElementById('inlineRollExpand'),
+  trackControls: document.getElementById('inlineRollTrackControls'),
   empty: document.getElementById('inlineRollEmpty'),
   tracks: () => arrangement.tracks,
   selected: () => selectedArrangementTrack() || selectedPerformanceTrack(),

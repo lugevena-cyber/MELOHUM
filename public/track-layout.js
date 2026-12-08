@@ -131,29 +131,6 @@ function setupTrackLayout(){
  });
  renderTrackLayoutState();
  setupAiTrackSelection();
- const rename=document.getElementById('renameArrangementTrackDialog');
- els.arrangementTrackHeaders.addEventListener('click',event=>{
-  const button=event.target.closest('[data-track-rename]');
-  if(!button||layoutLocked())return;
-  const target=arrangement.tracks.find(track=>track.id===button.dataset.trackRename);
-  if(!target)return;
-  MeldWorkspaceUI.openEditor(rename,{
-   title:'重命名音轨',submitLabel:'保存名称',openStyle:'header',formId:'renameArrangementTrackForm',
-   fields:[{name:'renameArrangementTrackInput',label:'音轨名称',value:target.name,maxLength:60}],
-   submit:data=>{
-    if(arrangement.tracks.includes(target)&&!layoutLocked()){
-     const after=String(data.get('renameArrangementTrackInput')).trim(),before=target.name;
-     if(after!==before){
-      recordTrackLayout({kind:'rename',trackId:target.id,before,after});
-      target.name=after;persistArrangement();renderArrangement();
-     }
-    }
-    rename.close();
-   },
-   onClose:()=>[...els.arrangementTrackHeaders.querySelectorAll('[data-track-rename]')]
-    .find(button=>button.dataset.trackRename===target.id)?.focus({preventScroll:true}),
-  });
- });
  const regionMenu=document.getElementById('trackRegionMenu');
  let menuTarget=null;
  function menu(event){
@@ -219,14 +196,16 @@ function setupTrackLayout(){
  function doubleClick(event){
   if(!timelineScissors&&!event.target.closest('button'))splitTimelineClip(event.target.closest('[data-timeline-region]'),event.clientX);
  }
- trackTimelineActions={menu,click,doubleClick,sort(id,delta){
+ trackTimelineActions={menu,click,doubleClick,selectRow(id,restartLoop){
+  if(trackDrag?.suppressClick||state.currentView!=='arrangement'||document.body.classList.contains('editing-track-detail'))return;
+  selectArrangementTrack(id,{restartLoop});
+ },sort(id,delta){
   if(layoutLocked()||trackDrag?.active)return;
   selectArrangementTrack(id);
   const index=arrangement.tracks.findIndex(track=>track.id===id);
   reorderArrangementTrack(id,index+delta);
   [...els.arrangementTrackHeaders.querySelectorAll('[data-track-drag]')].find(button=>button.dataset.trackDrag===id)?.focus();
  }};
- document.getElementById('aiTrackSelectTool').addEventListener('click',()=>setTimelineScissors(false));
  document.addEventListener('keydown',event=>{
   if(state.currentView!=='arrangement'||!selectedTimelineClip?.isConnected||document.body.classList.contains('editing-track-detail')||
     event.target.closest('input,textarea,select,[contenteditable],dialog,#assistantSidebar,.editable-piano-roll'))return;
@@ -250,10 +229,7 @@ function setupTrackLayout(){
   if(trackDrag?.suppressClick||state.currentView!=='arrangement'||document.body.classList.contains('editing-track-detail'))return;
   const path=event.composedPath();
   const row=path.find(node=>node.matches?.('.arrange-track-header[data-track-id], .arrange-lane[data-track-id]'));
-  if(row){
-   const changesPlayback=event.target.closest('[data-track-mute],[data-track-solo],[data-track-delete]');
-   selectArrangementTrack(row.dataset.trackId,{restartLoop:!changesPlayback});
-  }else if(!path.some(node=>node.matches?.('.timeline-topline,.timeline-utility-panels,.track-list-actions,.arrangement-editor,#trackRegionMenu'))){
+  if(!row&&!path.some(node=>node.matches?.('.timeline-topline,.timeline-utility-panels,.track-list-actions,.arrangement-editor,#trackRegionMenu'))){
    const marked=aiSelectedTracks(), focused=selectedArrangementTrack();
    if(event.target.closest('#arrangementBarLoopForm')){
     const ids=marked.length?marked.map(track=>track.id):focused?[focused.id]:[];
@@ -269,4 +245,27 @@ function setupTrackLayout(){
    renderAssistantState();
   }
  },true);
+}
+
+function renameArrangementTrack(id) {
+ const rename=document.getElementById('renameArrangementTrackDialog');
+ if(layoutLocked())return;
+ const target=arrangement.tracks.find(track=>track.id===id);
+ if(!target)return;
+  MeldWorkspaceUI.openEditor(rename,{
+   title:'重命名音轨',submitLabel:'保存名称',openStyle:'header',formId:'renameArrangementTrackForm',
+   fields:[{name:'renameArrangementTrackInput',label:'音轨名称',value:target.name,maxLength:60}],
+   submit:data=>{
+    if(arrangement.tracks.includes(target)&&!layoutLocked()){
+     const after=String(data.get('renameArrangementTrackInput')).trim(),before=target.name;
+     if(after!==before){
+      recordTrackLayout({kind:'rename',trackId:target.id,before,after});
+      target.name=after;persistArrangement();renderArrangement();
+     }
+    }
+    rename.close();
+   },
+   onClose:()=>[...els.arrangementTrackHeaders.querySelectorAll('[data-track-rename]')]
+    .find(button=>button.dataset.trackRename===target.id)?.focus({preventScroll:true}),
+  });
 }

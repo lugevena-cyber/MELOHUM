@@ -40,8 +40,8 @@ function renderRhythmReview(){
   const panel=document.getElementById('rhythmReview');if(!panel)return;
   const hits=state.rhythmHits||[];panel.hidden=!hits.length;
   document.getElementById('rhythmReviewSummary').textContent=`${hits.length} 个节奏起音未检测到明确音高`;
-  const list=document.getElementById('rhythmHitList');list.replaceChildren();
-  hits.forEach((hit,index)=>{const button=document.createElement('button');button.type='button';button.dataset.rhythmIndex=String(index);button.textContent=`${hit.start.toFixed(2)}s ＋补音高`;button.disabled=state.isRecording||state.isAnalyzing;list.append(button);});
+  const list=document.getElementById('rhythmHitList');
+  MeldWorkspaceUI.controls.renderRhythmHits(list,hits,state.isRecording||state.isAnalyzing,assignRhythmPitch);
 }
 function assignRhythmPitch(index){
   const hit=state.rhythmHits?.[index];if(!hit||!pitchEditingAvailable())return;
@@ -75,11 +75,22 @@ function setupRecognitionControls(){
   const pitches=document.getElementById('rhythmPitch');pitches.innerHTML=Array.from({length:73},(_,i)=>`<option value="${i+24}">${pitchLabel(i+24)}</option>`).join('');pitches.value='60';
   try{state.recognitionProfile=window.MeldPitchAnalysis.profile(localStorage.getItem('meld.recognition.profile.v1')).id;}catch{}
   state.recognitionOnsetFirst=recognitionOnsetPreference();
-  document.getElementById('recognitionOnsetFirst').addEventListener('change',event=>{state.recognitionOnsetFirst=event.target.checked;try{localStorage.setItem('meld.recognition.onset-first.v2.'+window.MeldPitchAnalysis.profile(state.recognitionProfile).family,String(state.recognitionOnsetFirst));}catch{}renderRecognitionControls();});
-  document.getElementById('recognitionMode').addEventListener('change',event=>setRecognitionProfile(event.target.value==='vocal'?'vocal':recognitionUI.lastInstrument));
-  select.addEventListener('change',event=>setRecognitionProfile(event.target.value));
-  document.getElementById('recognitionReanalyze').addEventListener('click',reanalyzeRecognition);
-  document.getElementById('recognitionUndo').addEventListener('click',()=>{if(!recognitionUI.undo.length||state.isRecording||state.isAnalyzing)return;stopMelodyPlayback();const snapshot=recognitionUI.undo.pop();restoreRecognitionSnapshot(snapshot);renderRecognitionControls();});
-  document.getElementById('rhythmHitList').addEventListener('click',event=>{const button=event.target.closest('[data-rhythm-index]');if(button)assignRhythmPitch(Number(button.dataset.rhythmIndex));});
+  renderRecognitionControls();
+}
+
+
+function setRecognitionOnsetPreference(checked) {
+  state.recognitionOnsetFirst = checked;
+  try {
+    const family = window.MeldPitchAnalysis.profile(state.recognitionProfile).family;
+    localStorage.setItem('meld.recognition.onset-first.v2.' + family, String(checked));
+  } catch {}
+  renderRecognitionControls();
+}
+
+function undoRecognitionAnalysis() {
+  if (!recognitionUI.undo.length || state.isRecording || state.isAnalyzing) return;
+  stopMelodyPlayback();
+  restoreRecognitionSnapshot(recognitionUI.undo.pop());
   renderRecognitionControls();
 }

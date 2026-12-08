@@ -35,28 +35,22 @@ function setupTrackChannelStrip(){
  const container=document.getElementById('trackChannelGroups');trackChannelUI.ready=true;
  const details=document.getElementById('trackChannelDetails');
  const body=container.closest('.track-channel-body');
- const pages=Array.from(body.querySelectorAll('[data-channel-page]'));
  setupChannelVisuals(body,details);
  const portrait=window.matchMedia('(max-width: 620px) and (orientation: portrait)');
  const syncDisclosure=()=>{details.open=!portrait.matches;};
  syncDisclosure();
  portrait.addEventListener('change',syncDisclosure);
- for(const button of pages)button.addEventListener('click',()=>{
-  body.dataset.channelSection=button.dataset.channelPage;
-  for(const page of pages)page.setAttribute('aria-pressed',String(page===button));
- });
- container.innerHTML=CHANNEL_GROUPS.map(([title,fields,section])=>`<fieldset data-channel-category="${section}"><legend>${title}</legend>${fields.map(([key,label,unit,step])=>{const[min,max]=channelRange(key),log=channelIsLog(key);return `<label class="channel-field"><span>${label}<output data-channel-value="${key}"></output></span><input type="range" data-channel-range="${key}" min="${log?0:min}" max="${log?1000:max}" step="${log?1:step}" aria-label="${label}"/><span class="channel-precise"><input type="number" data-channel-number="${key}" min="${min}" max="${max}" step="${step}" aria-label="${label}精确值"/><small>${unit}</small></span></label>`;}).join('')}</fieldset>`).join('');
- container.addEventListener('input',event=>{const range=event.target.closest('[data-channel-range]');if(range)changeTrackChannelField(range.dataset.channelRange,channelFieldValue(range.dataset.channelRange,range.value));});
- container.addEventListener('change',event=>{const range=event.target.closest('[data-channel-range]'),number=event.target.closest('[data-channel-number]');if(range)changeTrackChannelField(range.dataset.channelRange,channelFieldValue(range.dataset.channelRange,range.value),true);if(number&&number.value!=='')changeTrackChannelField(number.dataset.channelNumber,Number(number.value),true);});
- for(const key of ['bypass','compressor','filterType'])document.getElementById('channel-'+key).addEventListener('change',event=>changeTrackChannelField(key,event.target.type==='checkbox'?event.target.checked:event.target.value,true));
- document.getElementById('trackChannelSelect').addEventListener('change',event=>{flushTrackChannelSave();selectArrangementTrack(event.target.value);});
- document.getElementById('trackChannelReset').addEventListener('click',()=>{const track=trackChannelTrack();if(!track)return;track.channelFx=MeldChannelCore.normalize();track.effects={...track.effects,reverbWet:0,reverbSeconds:1.2};updateTrackEffectsLive(track);persistArrangement();renderTrackChannelStrip();});
- document.getElementById('trackChannelPosition').addEventListener('change',event=>{const track=trackChannelTrack();if(track&&event.target.value!=='')moveTrackContentTo(track.id,(Math.max(1,Number(event.target.value))-1)*60/arrangement.baseBpm);});
- els.arrangementTrackHeaders.addEventListener('click',event=>{if(event.target.closest('[data-track-fx]')){document.getElementById('trackChannelDetails').open=true;document.getElementById('trackChannelPanel').scrollIntoView({block:'nearest',behavior:'smooth'});}});
+ MeldWorkspaceUI.controls.renderChannelFields(container,CHANNEL_GROUPS.map(([title,fields,section])=>({
+  title,section,fields:fields.map(([key,label,unit,step])=>{
+   const [min,max]=channelRange(key);
+   return {key,label,unit,step,min,max,log:channelIsLog(key)};
+  }),
+ })),changeTrackChannelField,channelFieldValue);
  window.addEventListener('beforeunload',flushTrackChannelSave);
 }
 
 // Display the selected channel only, with measurement taps off the audio path.
+let scheduleChannelVisuals = () => {};
 function setupChannelVisuals(body, details) {
  const response=document.getElementById('channelEqResponse'), waveform=document.getElementById('channelWaveform');
  const responseContext=response.getContext('2d'), waveContext=waveform.getContext('2d');
@@ -122,6 +116,29 @@ function setupChannelVisuals(body, details) {
   paint(waveContext,signal,value=>.5-Math.max(-1,Math.min(1,value))*.48,cyan,line);
  }
  details.addEventListener('toggle',schedule);
- body.addEventListener('click',schedule);
+ scheduleChannelVisuals=schedule;
  new ResizeObserver(schedule).observe(response);
+}
+
+function selectTrackChannel(id){
+ flushTrackChannelSave();
+ selectArrangementTrack(id);
+}
+function setTrackChannelSection(section){
+ const body=document.querySelector('.track-channel-body');
+ body.dataset.channelSection=section;
+ scheduleChannelVisuals();
+}
+function resetTrackChannel(){
+ const track=trackChannelTrack();
+ if(!track)return;
+ track.channelFx=MeldChannelCore.normalize();
+ track.effects={...track.effects,reverbWet:0,reverbSeconds:1.2};
+ updateTrackEffectsLive(track);
+ persistArrangement();
+ renderTrackChannelStrip();
+}
+function setTrackChannelPosition(value){
+ const track=trackChannelTrack();
+ if(track&&value!=='')moveTrackContentTo(track.id,(Math.max(1,Number(value))-1)*60/arrangement.baseBpm);
 }
