@@ -26,7 +26,7 @@ export function AiSettingsPage() {
     async function initialize() {
       try{
         const response=await fetch(path,{credentials:'same-origin',cache:'no-store',signal:request.signal});
-        if(response.status===401){setAccess({kind:'signin',message:'请先登录 Melohum 账户，再回到此页。'});return;}
+        if(response.status===401){setAccess({kind:'signin',message:'请先登录 Uh Hum 嗯哼编曲 账户，再回到此页。'});return;}
         if(response.status===403){setAccess({kind:'error',message:'当前账户不是站点所有者，无法管理 AI 服务设置。'});return;}
         const data=await readResult(response);
         if(data.encryptionReady!==true){setAccess({kind:'error',message:'站点加密配置尚未就绪，请稍后重试。'});return;}
@@ -64,11 +64,11 @@ export function AiSettingsPage() {
   }
 
   return <main className="settings-shell">
-    <a className="back-link" href="/?page=arrangement">← 返回 Melohum</a>
+    <a className="back-link" href="/?page=arrangement">← 返回 Uh Hum 嗯哼编曲</a>
     <section className="settings-card">
       <p className="eyebrow">OWNER SETTINGS / AI</p>
       <h1>AI 服务设置</h1>
-      <p className="intro">配置 Melohum 编曲助手使用的模型代理。只有站点所有者登录后才能查看和保存。</p>
+      <p className="intro">配置 Uh Hum 嗯哼编曲 编曲助手使用的模型代理。只有站点所有者登录后才能查看和保存。</p>
       {access.kind==='allowed'?
         <form id="settingsForm" onSubmit={save}>
           <label htmlFor="endpoint">代理接口地址</label>
@@ -83,12 +83,12 @@ export function AiSettingsPage() {
           <p id="saveState" className={`save-state${status.error?' error':''}`} role="status" aria-live="polite">{status.text}</p>
         </form>:
         <div id="accessState" className={`notice${access.kind==='error'?' error':''}`} role="status" aria-live="polite">
-          {access.message}{access.kind==='signin'&&<><br /><a href="/?page=arrangement" className="back-link">打开 Melohum 登录</a></>}
+          {access.message}{access.kind==='signin'&&<><br /><a href="/?page=arrangement" className="back-link">打开 Uh Hum 嗯哼编曲 登录</a></>}
         </div>}
       <aside className="security-note">
         <strong>密钥保护</strong>
-        <p>密钥通过 HTTPS 发送到 Melohum 后端，在服务器端使用独立加密密钥进行 AES-GCM 加密后保存；不会写入网页代码、浏览器存储或日志，也不会从页面读回。</p>
-        <p>此页保存的是 Melohum 的 AI 运行配置，不会直接修改 Cloudflare Workers 的环境变量。</p>
+        <p>密钥通过 HTTPS 发送到 Uh Hum 嗯哼编曲 后端，在服务器端使用独立加密密钥进行 AES-GCM 加密后保存；不会写入网页代码、浏览器存储或日志，也不会从页面读回。</p>
+        <p>此页保存的是 Uh Hum 嗯哼编曲 的 AI 运行配置，不会直接修改 Cloudflare Workers 的环境变量。</p>
       </aside>
     </section>
   </main>;

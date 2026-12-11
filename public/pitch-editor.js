@@ -9,10 +9,11 @@ function pitchLabel(midi) {
 function syncPitchEditorSource() {
   if (melodyEditor.source === state.notes) return;
   melodyEditor.source=state.notes; melodyEditor.selected=-1; melodyEditor.drag=null;
+  MeldWorkspaceUI.setStudioCapture({draggingPitch:false});
   studioNoteEdits ??= MeldWorkspaceUI.createStudioNoteEdits(state);
   studioNoteEdits.history.clear();
   melodyEditor.viewport=null; melodyEditor.blank=Boolean(state.rhythmHits?.length); melodyEditor.fieldDraft=null;
-  MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),[]);
+  MeldWorkspaceUI.controls.renderPitchNodes(editorElement('noteHandles'),[],selectEditorNote,focusEditorNote);
 }
 function pitchEditingAvailable() { return state.view==='pitch' && !state.isRecording && !state.isAnalyzing; }
 function editorSnapshot() { return studioNoteEdits.capture(melodyEditor.selected); }
@@ -37,20 +38,21 @@ function applyEditorPitch(note,midi) {
   note.originalMidi??=note.midi; note.midi=midi; note.manualEdited=true;
 }
 function editorTime(time) {
-  const step=60/(Number(els.tempoInput.value)||84)/4;
+  const step=60/(MeldWorkspaceUI.getStudioTempo())/4;
   return Math.max(0,Math.min(600,editorElement('noteTimeSnap').checked?Math.round(time/step)*step:time));
 }
+function focusEditorNote(index){if(!melodyEditor.drag)selectEditorNote(index);}
 function renderPitchHandles(geometry) {
   melodyEditor.geometry=geometry;
   const layer=editorElement('noteHandles'), available=pitchEditingAvailable();
-  layer.hidden=!available; editorElement('pitchEditor').hidden=!available;
+  MeldWorkspaceUI.setStudioCapture({editingPitch:available});
   if(!available)return;
   const {timeToX,midiToY,visibleDuration}=geometry;
   MeldWorkspaceUI.controls.renderPitchNodes(layer,state.notes.map((note,index)=>({
     x1:timeToX(note.start),x2:timeToX(Math.min(visibleDuration,note.start+note.duration)),
     y:midiToY(editorDisplayMidi(note)),hidden:note.start>visibleDuration,selected:index===melodyEditor.selected,name:pitchLabel(note.midi),
-  })));
-  els.canvasEmpty.classList.toggle('hidden',state.notes.length>0 || melodyEditor.blank);
+  })),selectEditorNote,focusEditorNote);
+  MeldWorkspaceUI.setStudioCapture({canvasEmpty:!(state.notes.length>0 || melodyEditor.blank)});
   syncPitchEditorControls();
 }
 let renderStudioInspector;
@@ -66,18 +68,16 @@ function syncPitchEditorControls() {
     snapping:melodyEditor.scaleSnap,drawing:melodyEditor.mode==='add',
     canUndo:studioNoteEdits.history.canUndo,canRedo:studioNoteEdits.history.canRedo,
   });
-  editorElement('noteHandles').classList.toggle('drawing',melodyEditor.mode==='add');
+  MeldWorkspaceUI.setStudioCapture({drawingPitch:melodyEditor.mode==='add'});
 }
 function updatePitchEditUI(status='音符已修改 · 待保存') {
   if(state.key) updateAnalysisUI(state.key,state.notes,state.duration);
   else resetAnalysis();
   const label=state.key?getKeyLabel(state.key,usesFlatSpelling(state.key)):'未指定调性';
-  els.playSubLabel.textContent=state.notes.length?`${label} · 点击播放`:'点击画布或添加音符';
-  if(!state.notes.length) { els.noteCount.textContent='0'; els.rangeStat.textContent='—'; }
-  els.canvasEmpty.classList.add('hidden'); melodyEditor.blank=true;
-  els.stageStateText.textContent='旋律已编辑'; els.stageDetail.textContent=`${state.notes.length} 个音符 · ${formatTime(state.duration)}`;
-  els.analysisStatus.textContent=status; els.analysisStatus.classList.add('ready');
-  els.playBtn.disabled=!state.notes.length; renderRecognitionControls(); syncStudioActionState(); drawVisualizer(0);
+  MeldWorkspaceUI.setStudioCapture({playSubLabel:state.notes.length?`${label} · 点击播放`:'点击画布或添加音符'});
+  if(!state.notes.length) { MeldWorkspaceUI.setStudioCapture({noteCount:'0',rangeStat:'—'}); }
+  MeldWorkspaceUI.setStudioCapture({canvasEmpty:false}); melodyEditor.blank=true;
+  MeldWorkspaceUI.setStudioCapture({stageStateText:'旋律已编辑', stageDetail:`${state.notes.length} 个音符 · ${formatTime(state.duration)}`, analysisStatus:status, analysisReady:true, canPlay:!(!state.notes.length)}); renderRecognitionControls(); syncStudioActionState(); drawVisualizer(0);
 }
 function selectEditorNote(index) { melodyEditor.selected=index; drawVisualizer(0); }
 function ensureEditorKey() {
@@ -88,7 +88,7 @@ function addEditorNote(start=null,midi=null) {
   if(!pitchEditingAvailable())return;
   stopMelodyPlayback(); ensureEditorKey();
   const before=editorSnapshot(),selected=state.notes[melodyEditor.selected];
-  const beat=60/(Number(els.tempoInput.value)||84);
+  const beat=60/(MeldWorkspaceUI.getStudioTempo());
   const note={midi:clampEditorPitch(midi??selected?.midi??60),start:editorTime(start??(selected?selected.start+selected.duration:0)),duration:Math.round(beat*1000)/1000,confidence:1,manualEdited:true};
   state.notes.push(note); melodyEditor.selected=state.notes.length-1;
   commitEditorChange(before);
@@ -131,7 +131,7 @@ function beginPitchDrag(event,index,action='move') {
   melodyEditor.drag=studioNoteEdits.beginDrag(event,target,note,melodyEditor.geometry,action,editorSnapshot());
   if(target===els.melodyCanvas)target.focus({preventScroll:true});
   else editorElement('noteHandles').querySelector('[data-note-index="'+index+'"][data-edit-action="'+action+'"]')?.focus({preventScroll:true});
-  editorElement('noteHandles').classList.add('dragging');
+  MeldWorkspaceUI.setStudioCapture({draggingPitch:true});
 }
 function movePitchDrag(event) {
   const drag=melodyEditor.drag;if(!drag || event.pointerId!==drag.pointerId)return;
@@ -141,7 +141,7 @@ function movePitchDrag(event) {
 }
 function endPitchDrag(event,cancelled=false) {
   const drag=melodyEditor.drag;if(!drag || (event && event.pointerId!==drag.pointerId))return;
-  melodyEditor.drag=null;editorElement('noteHandles').classList.remove('dragging');
+  melodyEditor.drag=null;MeldWorkspaceUI.setStudioCapture({draggingPitch:false});
   studioNoteEdits.finishDrag(drag,cancelled,restoreEditorSnapshot,commitEditorChange);
   drawVisualizer(0);
 }
@@ -189,7 +189,7 @@ function setupPitchEditor() {
     if(hit)beginPitchDrag(event,hit.index,'move');
   }
   function canvasDoubleClick(event){
-    if(melodyEditor.mode==='add')return;
+    if(melodyEditor.mode==='add'||!pitchEditingAvailable()||!melodyEditor.geometry)return;
     const point=editorPoint(event);
     addEditorNote(point.start,point.midi);
   }
@@ -201,14 +201,14 @@ function setupPitchEditor() {
     else if((event.key==='ArrowUp'||event.key==='ArrowDown')&&melodyEditor.selected>=0&&!melodyEditor.drag){event.preventDefault();stepEditorPitch(event.key==='ArrowUp'?1:-1,event.altKey,event.shiftKey);}
     else if((event.key==='ArrowLeft'||event.key==='ArrowRight')&&melodyEditor.selected>=0&&!melodyEditor.drag){
       event.preventDefault();stopMelodyPlayback();const before=editorSnapshot(),note=state.notes[melodyEditor.selected];
-      const delta=(event.key==='ArrowRight'?1:-1)*60/(Number(els.tempoInput.value)||84)/4;
+      const delta=(event.key==='ArrowRight'?1:-1)*60/(MeldWorkspaceUI.getStudioTempo())/4;
       if(event.shiftKey)note.duration=Math.max(.01,Math.round((note.duration+delta)*1000)/1000);else note.start=Math.max(0,Math.round((note.start+delta)*1000)/1000);
       note.manualEdited=true;commitEditorChange(before);
     }
   }
-  MeldWorkspaceUI.editorInput.bindPitchEvents({
-    layer,canvas:els.melodyCanvas,active:()=>Boolean(melodyEditor.drag),
-    begin:beginPitchDrag,select:selectEditorNote,canvasDown,canvasDoubleClick,move:movePitchDrag,
+  MeldWorkspaceUI.editorInput.setPitchEvents({
+    layer,canvas:els.melodyCanvas,
+    begin:beginPitchDrag,canvasDown,canvasDoubleClick,move:movePitchDrag,
     finish:endPitchDrag,shortcut,
   });
 }

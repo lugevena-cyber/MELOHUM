@@ -1,6 +1,6 @@
 // Owner-approved musical preferences. Applied on every assistant request.
 // Keep output schemas and per-request musical choices in the calling handlers.
-export const compositionPolicy = `Melohum 长期编曲规则（默认偏好可由用户本次明确要求覆盖，输出格式必须遵守当前接口约定）：
+export const compositionPolicy = `Uh Hum 嗯哼编曲 长期编曲规则（默认偏好可由用户本次明确要求覆盖，输出格式必须遵守当前接口约定）：
 1. 保留前奏留白、乐句休止、弱起和指定的入场时间。旋律连贯指乐句内部自然衔接，不表示全曲不能有空拍。不得为了连贯而用同音连打补满空白。
 2. 各声部按段落进入和退出。主旋律有动机、呼吸和变化，贝斯、和声与鼓有独立节奏及音域，力度有重音和轻重层次。
 3. 只能使用本次提供的音色目录中的真实 instrument ID。真实采样要求应由音源信息支持，不能把 DX7 FM 或普通合成音源描述为真实录音采样。指定资源缺失时如实说明，在当前接口允许的方式下报告，不能编造音色包或成功状态。
@@ -19,12 +19,12 @@ const styleGuides = [
   },
   {
     matches: /synthwave|合成波|复古合成器|afterglow\s*drive/i,
-    title: 'Melohum · Synthwave 编曲参考',
+    title: 'Uh Hum 嗯哼编曲 · Synthwave 编曲参考',
     notes: '采用稳定电子鼓律动，底鼓与贝斯形成配合。和弦铺底、琶音和主旋律分层，避免各轨相同节奏或相同音域。前奏逐层加入声部，主题使用清楚的短动机和变奏，转段通过配器增减与短填充体现。混响可带空间感但不掩盖节奏，主奏保留句间休止。DX7 仅在用户要求或音色适合时从实际目录选择，不假定所有 Synthwave 必须使用 DX7。'
   },
   {
     matches: /funk|放克|disco|迪斯科|new\s*jack|新杰克|迈克尔[·・\s-]*杰克逊|michael\s*jackson|\bmj\b|bruno\s*mars|火星哥|billie\s*jean|thriller|in\s*the\s*closet|\bjam\b|\bscream\b/i,
-    title: 'Melohum · Funk 与舞曲编曲参考',
+    title: 'Uh Hum 嗯哼编曲 · Funk 与舞曲编曲参考',
     notes: '鼓与贝斯先建立律动，常见做法包括二四拍军鼓、切分贝斯、轻重变化的踩镲，以及留有空隙的闷音吉他或键盘短击。底鼓与贝斯既有配合也有交错，避免所有重音重叠。铺底、短铜管或回应句分层进入，主题动机在完整段落更突出。可根据请求使用七和弦、九和弦与 New Jack Swing 摇摆。只借鉴一般制作与编曲特征，写原创动机，不复写指定歌曲的标志性旋律。'
   }
 ];

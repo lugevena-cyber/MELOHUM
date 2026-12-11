@@ -5,6 +5,12 @@ let assistantTrackTargets=null;
 const assistantElement=id=>document.getElementById(id);
 const assistantChatOnly=()=>typeof state!=='undefined'&&Boolean(state.currentView)&&state.currentView!=='arrangement';
 const activeAssistantTask=()=>assistantChatOnly()?'chat':assistantTask;
+const assistantDrafts={chat:'',compose:''};
+const readAssistantPrompt=()=>assistantDrafts[activeAssistantTask()];
+function setAssistantPrompt(value,task=activeAssistantTask()){
+ assistantDrafts[task]=value;
+ renderAssistantState();
+}
 function assistantTargetTracks(){
  const selected=aiSelectedTracks();
  if(selected.length||assistantTrackTargets?.projectId!==state.activeProjectId)return selected;
@@ -18,7 +24,7 @@ function assistantCatalog(){return getAllInstrumentDefinitions().map(item=>({id:
 function assistantContext(){
  const snapshot=assistantSnapshot(),baseBeat=60/arrangement.baseBpm;
  const meta=arrangement.templateMeta;
- return {bpm:arrangement.bpm,baseBpm:arrangement.baseBpm,tonic:meta?.id==='midnight-groove-original'?11:state.key?.tonic??0,mode:meta?.id==='midnight-groove-original'?'minor':state.key?.mode||'major',scope:assistantElement('assistantScope').value,selectedTrackId:aiSelectedTracks()[0]?.id,selectedTrackIds:aiSelectedTracks().map(track=>track.id),startBeat:(Math.max(1,Number(assistantElement('assistantStartBar').value)||1)-1)*4,bars:Math.max(1,Math.min(16,Number(assistantElement('assistantBars').value)||4)),sections:snapshot.sections,catalog:assistantCatalog(),tracks:snapshot.tracks.map(track=>({id:track.id,name:track.name,instrument:track.instrument,instrumentBase:track.instrumentBase,instrumentName:track.instrumentName,isDrum:Boolean(drumKitFromTrack(track)),volume:track.volume,muted:track.muted,solo:track.solo,params:track.instrumentPatch||LAB_DEFAULTS[track.instrumentBase||track.instrument],effects:track.effects||null,drumEffects:track.drumEffects||null,audioClipCount:track.audioClips?.length||0,noteCount:track.notes.length,sampleNotes:track.notes.slice(0,32).map(note=>({midi:note.midi,beat:Math.round(note.start/baseBeat*1000)/1000,duration:Math.round(note.duration/baseBeat*1000)/1000}))}))};
+ return {bpm:arrangement.bpm,baseBpm:arrangement.baseBpm,tonic:meta?.id==='midnight-groove-original'?11:state.key?.tonic??0,mode:meta?.id==='midnight-groove-original'?'minor':state.key?.mode||'major',scope:MeldWorkspaceUI.getAssistantSettings().target,selectedTrackId:aiSelectedTracks()[0]?.id,selectedTrackIds:aiSelectedTracks().map(track=>track.id),startBeat:(Math.max(1,Number(MeldWorkspaceUI.getAssistantSettings().startBar)||1)-1)*4,bars:Math.max(1,Math.min(16,Number(MeldWorkspaceUI.getAssistantSettings().bars)||4)),sections:snapshot.sections,catalog:assistantCatalog(),tracks:snapshot.tracks.map(track=>({id:track.id,name:track.name,instrument:track.instrument,instrumentBase:track.instrumentBase,instrumentName:track.instrumentName,isDrum:Boolean(drumKitFromTrack(track)),volume:track.volume,muted:track.muted,solo:track.solo,params:track.instrumentPatch||LAB_DEFAULTS[track.instrumentBase||track.instrument],effects:track.effects||null,drumEffects:track.drumEffects||null,audioClipCount:track.audioClips?.length||0,noteCount:track.notes.length,sampleNotes:track.notes.slice(0,32).map(note=>({midi:note.midi,beat:Math.round(note.start/baseBeat*1000)/1000,duration:Math.round(note.duration/baseBeat*1000)/1000}))}))};
 }
 function isAssistantQuestion(message,previousKind){
  const text=String(message||'').trim();
@@ -39,12 +45,11 @@ function appendAssistantMessage(role,text,mode='demo',kind){
 }
 function renderAssistantImages(){
  const host=assistantElement('assistantImagePreview');
- host.hidden=!arrangementAssistant.images.length;
  MeldWorkspaceUI.controls.renderAssistantImages(host,arrangementAssistant.images,index=>{
   arrangementAssistant.images.splice(index,1);
   renderAssistantImages();
  });
- const total=arrangementAssistant.images.length;assistantElement('assistantImagePick').textContent=total?`＋ 添加参考图（${total}/3）`:'＋ 添加参考图';
+ renderAssistantState();
 }
 function readImageDataUrl(blob){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(new Error('读取图片失败，请重新粘贴'));reader.readAsDataURL(blob);});}
 function canvasBlob(canvas,type,quality){return new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('图片压缩失败，请换一张图片')),type,quality));}
@@ -69,68 +74,48 @@ async function addAssistantImageFiles(files){
  for(const file of incoming){try{const image=await prepareAssistantImage(file);const bytes=arrangementAssistant.images.reduce((sum,item)=>sum+item.bytes,0);if(bytes+image.bytes>3*1024*1024)throw new Error('参考图片总大小不能超过 3 MB');arrangementAssistant.images.push(image);}catch(error){showToast(error.message);}}
  renderAssistantImages();
 }
-function renderAssistantMessages(){
- const log=assistantElement('assistantMessages');
- MeldWorkspaceUI.controls.renderAssistantLog(log,arrangementAssistant.messages);
- log.scrollTop=log.scrollHeight;
- if(assistantElement('assistantReadingDialog')?.open)renderAssistantReading();
-}
-function renderAssistantReading(opening=false){
- const reader=assistantElement('assistantReadingMessages');
- const position=reader.scrollTop;
- const follow=reader.scrollHeight-reader.clientHeight-position<24;
- MeldWorkspaceUI.controls.renderAssistantLog(reader,arrangementAssistant.messages);
- if(opening){
-  reader.scrollTop=reader.lastElementChild?.offsetTop || 0;
- }else reader.scrollTop=follow?reader.scrollHeight:position;
- updateAssistantReadingJump();
-}
-function updateAssistantReadingJump(){
- const reader=assistantElement('assistantReadingMessages');
- const button=assistantElement('assistantReadingLatest');
- button.disabled=reader.scrollHeight-reader.clientHeight-reader.scrollTop<24;
-}
+function renderAssistantMessages(){MeldWorkspaceUI.setAssistantMessages(arrangementAssistant.messages.slice());}
 let updateAssistantView = null;
+let openWorkspaceAssistant=()=>{};
+const assistantChrome = {title:'AI 编曲助手',floating:false,page:'',expanded:false};
+let assistantProgress = '';
 function renderAssistantState(){
  if(!updateAssistantView)return;
- const online=assistantElement('assistantMode').value==='online';
+ const online=arrangementAssistant.connected;
  const chatOnly=assistantChatOnly();
  const composing=activeAssistantTask()==='compose';
  const {busy,pending,history,lastAffected}=arrangementAssistant;
  const recording=Boolean(performanceInput.recording);
- const prompt=assistantElement('assistantPrompt');
+ const prompt=readAssistantPrompt();
+ const placeholder=chatOnly?'例如：'+(assistantElement('assistantPageQuestions')?.firstElementChild?.textContent||'怎样使用当前页面？'):
+  !composing?'例如：Synthwave 常用哪些和弦？':assistantComposeScope==='track'?
+  '例如：修改选中轨道的旋律，保留休止；或更换音色。':'例如：生成一首 16 小节的 Synthwave，包含主旋律、和声、贝斯和鼓。';
  const hasPlan=composing&&Boolean(pending);
- const showApply=hasPlan&&!prompt.value.trim();
+ const showApply=hasPlan&&!prompt.trim();
  const applyDisabled=!pending||busy||recording;
  const applyLabel=arrangementAssistant.applyLabel||'应用到编曲';
  const selected=composing&&assistantComposeScope==='track'?assistantTargetTracks():[];
  const effectLabel='可让示例助手单独调整军鼓混响，或改变音色亮暗与音量';
  updateAssistantView({
-  busy,composing,hasPlan,showApply,applyLabel,applyDisabled,effectLabel,
+  ...assistantChrome,busy,composing,hasPlan,showApply,applyLabel,applyDisabled,effectLabel,prompt,placeholder,
+  imageCount:arrangementAssistant.images.length,planLabel:pending?.planLabel||'示例实验方案',
+  changes:pending?.prepared?.changes||[],
   task:assistantTask,scope:assistantComposeScope,canUndo:Boolean(history.length)&&!busy,
   canPreview:Boolean(lastAffected.length)&&!recording,
   sendLabel:busy?'正在处理…':!composing?'提交':online?'生成草稿':'生成示例',
   scopeLabel:selected.length?`修改范围：${selected.length} 条轨道 · ${selected.map(track=>track.name).join('、')}`:
    assistantComposeScope==='track'?'请在时间线上选择要修改的轨道':'生成范围：全曲',
-  status:busy?'正在处理…':chatOnly?
+  status:busy?(assistantProgress||'正在处理…'):chatOnly?
    (online?'通用问答 · 可咨询音色、乐理和页面操作':'通用问答需要连接在线 AI 服务'):
    (online?'AI 已连接 · 可答音乐与页面问题，或生成完整分轨':'本地示例模式 · 音乐问答和 AI 成曲需在线服务'),
  });
- prompt.placeholder=chatOnly?'例如：'+(assistantElement('assistantPageQuestions')?.firstElementChild?.textContent||'怎样使用当前页面？'):
-  !composing?'例如：Synthwave 常用哪些和弦？':assistantComposeScope==='track'?
-  '例如：修改选中轨道的旋律，保留休止；或更换音色。':'例如：生成一首 16 小节的 Synthwave，包含主旋律、和声、贝斯和鼓。';
- const readingApply=assistantElement('assistantReadingApply');
- readingApply.textContent=applyLabel;
- readingApply.hidden=!hasPlan;
- readingApply.disabled=applyDisabled;
  globalThis.MeldSingleTrack?.render();
 }
 async function checkAssistantConnection(){
  if(typeof location!=='undefined'&&location.protocol==='file:'){arrangementAssistant.connected=false;}else{
  try{const response=await fetch((window.MELD_AI_CONFIG?.apiBase||'')+'/api/assistant/status',{signal:AbortSignal.timeout(2500)});if(!response.ok)throw new Error('unavailable');const data=await response.json();arrangementAssistant.connected=data.configured===true;}catch{arrangementAssistant.connected=false;}
  }
- const option=assistantElement('assistantMode').querySelector('[value=online]');option.disabled=!arrangementAssistant.connected;option.textContent=arrangementAssistant.connected?'AI 成曲 · 服务已配置':'AI 成曲 · 待配置服务';
- assistantElement('assistantMode').value=arrangementAssistant.connected?'online':'demo';renderAssistantState();
+ renderAssistantState();
 }
 async function requestArrangementAssistance(message,intent){
  message=String(message||'').trim();if(!message||arrangementAssistant.busy)return;
@@ -145,14 +130,15 @@ async function requestArrangementAssistance(message,intent){
  const previousKind=lastReply?.kind||(lastRequest&&isAssistantQuestion(lastRequest.text)?'chat':undefined);
  const history=recent.map(({role,text})=>({role,text}));
  const account=assistantChatStorageKey();
+ const draftTask=activeAssistantTask(),sentDraft=assistantDrafts[draftTask];
  const attachedImages=[...arrangementAssistant.images];
- const mode=assistantElement('assistantMode').value,context=assistantContext(),snapshot=assistantSnapshot(),revision=MeldArrangementAI.fingerprint(snapshot);
+ const mode=(arrangementAssistant.connected?'online':'demo'),context=assistantContext(),snapshot=assistantSnapshot(),revision=MeldArrangementAI.fingerprint(snapshot);
  if(intent!=='chat'){
   arrangementAssistant.pending=null;
   globalThis.MeldSingleTrack?.clear();
  }
  arrangementAssistant.busy=true;
- appendAssistantMessage('user',message+(attachedImages.length?`\n（已附 ${attachedImages.length} 张参考图）`:''),mode);assistantElement('assistantPrompt').value='';renderAssistantState();
+ appendAssistantMessage('user',message+(attachedImages.length?`\n（已附 ${attachedImages.length} 张参考图）`:''),mode);setAssistantPrompt('',draftTask);
  try{
   let plan;
   if(mode==='online'){
@@ -179,7 +165,8 @@ async function requestArrangementAssistance(message,intent){
       const {startBar,bars,changeTone,changeNotes}=operation;
       const instruments=changeTone?edit.details.instruments.filter(item=>!distinctTones||!chosenTones.has(item.id)):[];
       const scope=changeTone?'只选择新音色。':`处理第 ${startBar+1}–${startBar+bars} 小节，输入和输出音符都以此段起点为零。`;
-      assistantElement('assistantStatus').textContent=`正在处理「${target.name}」 · ${scope}`;
+      assistantProgress=`正在处理「${target.name}」 · ${scope}`;
+      renderAssistantState();
       const response=await fetch('/api/assistant/track',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(100000),
        body:JSON.stringify({message:message+'\n当前轨道「'+target.name+'」。'+scope,history,bpm:context.bpm,instrument,
         edit:{...edit.details,...operation,instruments}})});
@@ -196,12 +183,11 @@ async function requestArrangementAssistance(message,intent){
      if(operations.length)affected.push(edit.targetId);
     }
     arrangementAssistant.pending={prepared:{session,changes,affected},revision,context:{startBeat:0,bars:Math.max(...intent.trackEdits.map(edit=>edit.details.bars))}};
-    assistantElement('assistantPlanLabel').textContent=`选轨草稿 · ${affected.length} 条轨道；其余保留`;
+    arrangementAssistant.pending.planLabel=`选轨草稿 · ${affected.length} 条轨道；其余保留`;
     arrangementAssistant.applyLabel=`应用到选中的 ${affected.length} 条轨道`;
-    assistantElement('assistantChanges').replaceChildren(...changes.map(change=>{const li=document.createElement('li');li.textContent=change;return li;}));
     appendAssistantMessage('assistant',changes.join('\n'),mode,'track');return;
    }
-   const response=await fetch('/api/assistant/song',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({message,history,generationScope:'song',research:true,preferRecorded:assistantElement('assistantPreferRecorded')?.checked===true,images:attachedImages.map(image=>image.dataUrl),currentArrangement:{bpm:context.bpm,bars:Math.max(1,Math.round(snapshot.duration*context.bpm/240)),tracks:context.tracks.map(track=>({name:track.name,instrument:track.instrument,instrumentName:track.instrumentName,volume:track.volume,muted:track.muted,solo:track.solo,noteCount:track.noteCount,audioClipCount:track.audioClipCount,sampleNotes:track.sampleNotes}))},catalog:context.catalog.map(x=>({id:x.id,name:x.name,baseInstrument:x.baseInstrument,isDrum:x.isDrum}))})});
+   const response=await fetch('/api/assistant/song',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(120000),body:JSON.stringify({message,history,generationScope:'song',research:true,preferRecorded:MeldWorkspaceUI.getAssistantSettings().preferRecorded,images:attachedImages.map(image=>image.dataUrl),currentArrangement:{bpm:context.bpm,bars:Math.max(1,Math.round(snapshot.duration*context.bpm/240)),tracks:context.tracks.map(track=>({name:track.name,instrument:track.instrument,instrumentName:track.instrumentName,volume:track.volume,muted:track.muted,solo:track.solo,noteCount:track.noteCount,audioClipCount:track.audioClipCount,sampleNotes:track.sampleNotes}))},catalog:context.catalog.map(x=>({id:x.id,name:x.name,baseInstrument:x.baseInstrument,isDrum:x.isDrum}))})});
    if(account!==assistantChatStorageKey())return;
    const data=await response.json();if(!response.ok)throw new Error(data.error||'模型服务暂时无法响应');
    const song=data.song,actions=[];
@@ -229,8 +215,7 @@ async function requestArrangementAssistance(message,intent){
    globalThis.MeldSingleTrack?.clear();
    arrangementAssistant.images=[];renderAssistantImages();
    appendAssistantMessage('assistant',plan.reply,mode,rulesDraft?'rules':'song');
-   const changes=assistantElement('assistantChanges');changes.replaceChildren();for(const change of prepared.changes){const li=document.createElement('li');li.textContent=change;changes.append(li);}
-   assistantElement('assistantPlan').hidden=false;assistantElement('assistantPlanLabel').textContent=rulesDraft?'规则草稿 · 应用将替换当前编曲':'完整分轨已生成 · 应用将替换当前编曲';
+   arrangementAssistant.pending.planLabel=rulesDraft?'规则草稿 · 应用将替换当前编曲':'完整分轨已生成 · 应用将替换当前编曲';
    arrangementAssistant.applyLabel='应用全曲';
    return;
   }else{
@@ -244,12 +229,10 @@ async function requestArrangementAssistance(message,intent){
    const prepared=MeldArrangementAI.prepare(snapshot,plan,assistantCatalog(),()=>makeId('ai-track'));
    arrangementAssistant.pending={plan,prepared,revision,context};
    globalThis.MeldSingleTrack?.clear();
-   const changes=assistantElement('assistantChanges');changes.replaceChildren();for(const change of prepared.changes){const li=document.createElement('li');li.textContent=change;changes.append(li);}
-   assistantElement('assistantPlan').hidden=false;
-   assistantElement('assistantPlanLabel').textContent='示例实验方案';arrangementAssistant.applyLabel='应用方案';
+   arrangementAssistant.applyLabel='应用方案';
   }
- }catch(error){if(account!==assistantChatStorageKey())return;if(!assistantElement('assistantPrompt').value)assistantElement('assistantPrompt').value=message;appendAssistantMessage('assistant',error.name==='TimeoutError'?'请求超时，可以重新发送。':error.message,mode,'error');}
- finally{arrangementAssistant.busy=false;renderAssistantState();}
+ }catch(error){if(account!==assistantChatStorageKey())return;if(!assistantDrafts[draftTask])setAssistantPrompt(sentDraft.trim()===message?sentDraft:message,draftTask);appendAssistantMessage('assistant',error.name==='TimeoutError'?'请求超时，可以重新发送。':error.message,mode,'error');}
+ finally{assistantProgress='';arrangementAssistant.busy=false;renderAssistantState();}
 }
 // Use the project clock: arrangement note positions are stored in seconds at baseBpm.
 function repairGrooveBars(session) {
@@ -283,7 +266,7 @@ function repairGrooveBars(session) {
 function assignAssistantSnapshot(snapshot){
  Object.assign(arrangement,{tracks:snapshot.tracks,bpm:snapshot.bpm,baseBpm:snapshot.baseBpm,duration:snapshot.duration,sections:snapshot.sections||[],templateMeta:snapshot.templateMeta||null});
  state.activeProjectId=snapshot.activeProjectId||null;
- els.tempoInput.value=String(arrangement.bpm);persistArrangement();renderArrangement();
+ MeldWorkspaceUI.setWorkspaceTempo("studio",arrangement.bpm);persistArrangement();renderArrangement();
 }
 function applyAssistantExperiment(){
  if(assistantChatOnly())return;
@@ -301,8 +284,8 @@ function applyAssistantExperiment(){
  if(arrangementAssistant.lastAffected.length)performanceInput.trackId=arrangementAssistant.lastAffected[0];
  renderPerformancePanel();
  arrangementAssistant.history.push({before,after:MeldArrangementAI.fingerprint(assistantSnapshot())});if(arrangementAssistant.history.length>15)arrangementAssistant.history.shift();
- arrangementAssistant.pending=null;assistantElement('assistantPlan').hidden=true;
- appendAssistantMessage('assistant',pending.targetId?`已应用到「${arrangement.tracks.find(track=>track.id===pending.targetId).name}」。可单独试听或撤销本次修改。`:'实验已应用。可单独试听，也可撤销本次实验。',assistantElement('assistantMode').value);
+ arrangementAssistant.pending=null;
+ appendAssistantMessage('assistant',pending.targetId?`已应用到「${arrangement.tracks.find(track=>track.id===pending.targetId).name}」。可单独试听或撤销本次修改。`:'实验已应用。可单独试听，也可撤销本次实验。',(arrangementAssistant.connected?'online':'demo'));
  arrangementAssistant.previewRange={startBeat:pending.context.startBeat,bars:pending.context.bars};renderAssistantState();
 }
 function undoAssistantExperiment(){
@@ -323,38 +306,27 @@ function previewAssistantExperiment(){
 }
 let placeArrangementAssistant = () => {};
 function setupArrangementAssistant(){
- const sidebar=document.getElementById('assistantSidebar');
+ const sidebar=document.getElementById('assistantSidebarHost');
  updateAssistantView=MeldWorkspaceUI.mountAssistant(sidebar,assistantElement('assistantOpenHost'),assistantElement('assistantReadingHost'),{
-  toggle:()=>setExpanded(toggle.getAttribute('aria-expanded')!=='true'),
+  toggle:()=>setExpanded(!assistantChrome.expanded),
   open:()=>{setExpanded(true);toggle.focus();},
   close:()=>{setExpanded(false);toggle.focus();},
-  escape:()=>{if(toggle.getAttribute('aria-expanded')==='true'){setExpanded(false);toggle.focus();}},
+  escape:()=>{if(assistantChrome.expanded){setExpanded(false);toggle.focus();}},
   task:switchTask,
   applySingleTrack:action=>void window.MeldSingleTrack?.act(action),
   scope:setComposeScope,
   example:runAssistantExample,
   submit:submitPrompt,
-  refresh:renderAssistantState,
+  changePrompt:value=>setAssistantPrompt(value),
   reconnect:checkAssistantConnection,
   pickImage:()=>assistantElement('assistantImageInput').click(),
   addImages:addAssistantImageFiles,
   apply:applyAssistantExperiment,
   undo:undoAssistantExperiment,
   preview:previewAssistantExperiment,
-  openReader:()=>{reader.showModal();renderAssistantReading(true);},
-  readerClosed:()=>expandReading.focus({preventScroll:true}),
-  updateReadingJump:updateAssistantReadingJump,
-  latest:()=>{
-   readingLog.scrollTo({top:readingLog.scrollHeight,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
-  },
-  readingApply:()=>{applyAssistantExperiment();if(!arrangementAssistant.pending)reader.close();},
+  readingApply:()=>{applyAssistantExperiment();return !arrangementAssistant.pending;},
  });
- const reader=assistantElement('assistantReadingDialog');
- const expandReading=assistantElement('assistantExpandReading');
- const readingLog=assistantElement('assistantReadingMessages');
  const toggle=document.getElementById('assistantSidebarToggle');
- const openFromToolbar=document.getElementById('arrangeOpenAssistant');
- const dock=document.getElementById('arrangementAssistantDock');
  const pageHelp={
   studio:['创作台','怎样把哼唱转成音符？','录音前怎样选择调性？'],
   works:['我的作品','怎样打开已保存的编曲？','本地和云端作品有什么区别？'],
@@ -363,47 +335,28 @@ function setupArrangementAssistant(){
   score:['智能曲谱','怎样检查识别出来的节奏？','怎样修正曲谱的调性？']
  };
  const questions=assistantElement('assistantPageQuestions');
- const pageLabel=assistantElement('assistantCurrentPage');
- const badge=assistantElement('assistantQuestionBadge');
  const expanded=new Map([['arrangement',!window.matchMedia('(max-width: 900px)').matches]]);
  const prompt=assistantElement('assistantPrompt');
- const drafts={chat:'',compose:''};
+ openWorkspaceAssistant=()=>{setExpanded(true);prompt.focus();};
  let location=null;
 
  function setExpanded(open){
-  sidebar.classList.toggle('collapsed',!open);
-  toggle.setAttribute('aria-expanded',String(open));
-  openFromToolbar.setAttribute('aria-expanded',String(location==='arrangement'&&open));
-  toggle.setAttribute('aria-label',`${open?'收起':'打开'} ${sidebar.getAttribute('aria-label')}`);
+  assistantChrome.expanded=open;
   expanded.set(location,open);
+  renderAssistantState();
  }
  placeArrangementAssistant=view=>{
   if(view===location)return;
   const floating=view!=='arrangement';
-  if(location!==null&&(location==='arrangement')===floating&&assistantTask==='compose'){
-   drafts[location==='arrangement'?'compose':'chat']=prompt.value;
-   prompt.value=drafts[floating?'chat':'compose'];
-  }
   location=view;
   const name=floating?'AI 助手':'AI 编曲助手';
   const [page,...examples]=pageHelp[view]||['当前页面','怎样使用这个页面？'];
-  sidebar.toggleAttribute('data-chat-only',floating);
-  sidebar.setAttribute('aria-label',name);
-  toggle.title=name;
-  toggle.querySelector('.assistant-launcher-label').textContent=name;
-  pageLabel.textContent='当前页面：'+page;
-  pageLabel.hidden=badge.hidden=questions.hidden=!floating;
+  Object.assign(assistantChrome,{title:name,page,floating});
   MeldWorkspaceUI.controls.renderAssistantQuestions(questions,examples,question=>{
-   prompt.value=question;
-   renderAssistantState();
+   setAssistantPrompt(question);
    prompt.focus();
   });
-  assistantElement('arrangementAIPanel').setAttribute('aria-label',name);
-  sidebar.classList.toggle('assistant-floating',floating);
-  sidebar.classList.toggle('assistant-docked',!floating);
-  (floating?document.body:dock).append(sidebar);
   setExpanded(Boolean(expanded.get(view)));
-  renderAssistantState();
  };
  placeArrangementAssistant(state.currentView);
 
@@ -412,13 +365,11 @@ function setupArrangementAssistant(){
  renderAssistantMessages();renderAssistantState();
  function switchTask(task){
   if(assistantChatOnly()||arrangementAssistant.busy||assistantTask===task)return;
-  drafts[assistantTask]=prompt.value;
   assistantTask=task;
-  prompt.value=drafts[task];
   renderAssistantState();
  }
  function submitPrompt(){
-  const message=prompt.value.trim();
+  const message=readAssistantPrompt().trim();
   if(!message||arrangementAssistant.busy)return;
   const task=activeAssistantTask();
   if(task==='compose'){
@@ -489,9 +440,9 @@ function setupArrangementAssistant(){
  function runAssistantExample(example){
   if(assistantChatOnly())return;
   switchTask('compose');
-  prompt.value=example;
+  setAssistantPrompt(example);
   if(arrangementAssistant.connected)submitPrompt();
-  else requestArrangementAssistance(prompt.value,'song');
+  else requestArrangementAssistance(example,'song');
  }
  renderAssistantImages();
  checkAssistantConnection();

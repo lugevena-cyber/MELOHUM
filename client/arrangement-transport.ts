@@ -11,7 +11,7 @@ type TransportOptions = {
   line: HTMLElement;
   ruler: HTMLElement;
   handle: HTMLButtonElement;
-  time: HTMLOutputElement;
+  onView: (view:{progress:number;seconds:number;max:number;label:string;seeking:boolean})=>void;
   isRecording: () => boolean;
   formatTime: (position: number) => string;
   notifyRecording: () => void;
@@ -28,20 +28,16 @@ type PointerSeek = {
 };
 
 export function createArrangementTransport({
-  state, line, ruler, handle, time, isRecording, formatTime, notifyRecording, stop, play, updatePosition,
+  state, line, ruler, handle, onView, isRecording, formatTime, notifyRecording, stop, play, updatePosition,
 }: TransportOptions) {
   let drag: PointerSeek | null = null;
-  let listening = false;
 
   function render() {
     const scale = state.baseBpm / state.bpm;
     const seconds = state.playhead * scale;
     const label = formatTime(seconds);
-    handle.setAttribute('aria-valuemin', '0');
-    handle.setAttribute('aria-valuemax', String(Math.round(state.duration * scale * 100) / 100));
-    handle.setAttribute('aria-valuenow', String(Math.round(seconds * 100) / 100));
-    handle.setAttribute('aria-valuetext', label);
-    time.textContent = label;
+    onView({progress:state.duration?state.playhead/state.duration*100:0,
+      seconds:Math.round(seconds*100)/100,max:Math.round(state.duration*scale*100)/100,label,seeking:Boolean(drag)});
   }
 
   function seek(position: number, resume = false) {
@@ -75,7 +71,7 @@ export function createArrangementTransport({
     drag = {pointerId: event.pointerId, target, wasPlaying: isPlaying, start: playhead};
     target.setPointerCapture(event.pointerId);
     handle.focus({preventScroll: true});
-    line.classList.add('seeking');
+    render();
     if (target === ruler) updatePosition(timeAtPointer(event));
   }
 
@@ -91,14 +87,14 @@ export function createArrangementTransport({
     event?.stopPropagation();
     const {target, pointerId, start, wasPlaying} = drag;
     drag = null;
-    line.classList.remove('seeking');
+    render();
     if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
     seek(cancel ? start : state.playhead, wasPlaying);
   }
 
   function keySeek(event: KeyboardEvent) {
     const key = event.key;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(key)) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Escape'].includes(key) || (key === 'Escape' && !drag)) return;
     event.preventDefault();
     event.stopPropagation();
     if (key === 'Escape') {
@@ -115,22 +111,20 @@ export function createArrangementTransport({
     render,
     seek,
     start() {
-      if (listening) return;
-      listening = true;
-      for (const target of [line, ruler]) {
-        target.addEventListener('pointerdown', event => beginSeek(event, target));
-        target.addEventListener('pointermove', moveSeek);
-        target.addEventListener('pointerup', event => endSeek(event));
-        target.addEventListener('pointercancel', event => endSeek(event, true));
-        target.addEventListener('lostpointercapture', event => endSeek(event, true));
+      const controller=new AbortController();
+      const options={signal:controller.signal};
+      for(const target of [line,ruler]){
+        target.addEventListener("pointerdown",event=>beginSeek(event,target),options);
+        target.addEventListener("pointermove",moveSeek,options);
+        target.addEventListener("pointerup",event=>endSeek(event),options);
+        target.addEventListener("pointercancel",event=>endSeek(event,true),options);
+        target.addEventListener("lostpointercapture",event=>endSeek(event,true),options);
       }
-      handle.addEventListener('keydown', keySeek);
-      window.addEventListener('blur', () => {
-        if (!drag) return;
-        drag.wasPlaying = false;
-        endSeek(undefined, true);
-      });
+      handle.addEventListener("keydown",keySeek,options);
+      const cancel=()=>{if(drag){drag.wasPlaying=false;endSeek(undefined,true);}};
+      window.addEventListener("blur",cancel,options);
       render();
+      return ()=>{controller.abort();cancel();};
     },
   };
 }

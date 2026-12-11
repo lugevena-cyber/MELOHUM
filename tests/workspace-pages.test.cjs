@@ -16,13 +16,19 @@ function fixture(search=''){
  const calls=[],history={entries:[],replaceState(_,__,url){location.href=String(url);this.entries.push(['replace',String(url)]);},pushState(_,__,url){location.href=String(url);this.entries.push(['push',String(url)]);}};
  const listeners={},domListeners={};
  const tracks=[{id:'keep-me',notes:[{midi:60,start:.123,duration:.42}]}];
- const state={currentView:'studio',isRecording:false,metronome:false},arrangement={tracks};
+ const state={get currentView(){return activeView;},isRecording:false,metronome:false},arrangement={tracks};
  const document={title:'',body,getElementById:id=>views[id]||resources[id],querySelectorAll:()=>links,
   querySelector:selector=>selector==='#arrangementDemoDrawer'?demoDrawer:element(),addEventListener:(k,v)=>domListeners[k]=v};
  class Element { static [Symbol.hasInstance](target){return Boolean(target?.closest);} }
  const window={document,history,location,addEventListener:(k,v)=>listeners[k]=v,setTimeout(){},scrollTo(){}};
+ let activeView='studio';
  const context=vm.createContext({URL,URLSearchParams,Element,console,document,location,history,els,state,arrangement,
-  performanceInput:{},window,MeldSourceInstruments:{stopPreview:()=>calls.push('stop-hk')},
+  performanceInput:{},window,MeldWorkspaceUI:{setStudioControls(){},workspaceLocation:{
+   getState:()=>activeView,subscribe:()=>()=>{},show(view){
+    activeView=view;
+    for(const [id,panel] of Object.entries(views))panel.hidden=id!==view+"View";
+   }
+  }},MeldSourceInstruments:{stopPreview:()=>calls.push('stop-hk')},
   MeldDx7Library:{stop:()=>calls.push('stop-dx7')},cancelAnimationFrame(){},labAnimationFrame:null});
  for(const name of ['placeArrangementAssistant','stopLabRecording','stopProjectPreview','stopRecording','stopMelodyPlayback','stopLabPlayback','stopPerformanceTake','releasePerformanceKeys','stopArrangementPlayback','stopMetronome','renderProjects','renderLabKeyboard','syncLabControls','startLabVisualizer','ensureArrangementTracks','renderArrangement'])context[name]=()=>calls.push(name);
  const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
@@ -52,16 +58,14 @@ test('legacy resources open their current hosts and browser back preserves track
  const f=fixture('?page=hongkong');
  assert.equal(f.state.currentView,'arrangement');
  assert.equal(f.demoDrawer.open,true);
- assert.equal(f.body.classList.values.has('show-arrangement-studio'),true);
  f.context.switchView('dx7');
  assert.equal(f.state.currentView,'sounds');
  assert.equal(f.dx7Details.open,true);
  assert.equal(f.views.arrangementView.hidden,true);
  assert.equal(f.views.soundsView.hidden,false);
  assert.equal(f.context.MeldWorkspacePages.getView(),'sounds');
- assert.equal(f.links[1].attributes['aria-current'],'page');
+ assert.equal(f.state.currentView,'sounds');
  assert.equal(f.location.search,'?page=sounds');
- assert.equal(f.body.classList.values.has('show-arrangement-studio'),false);
  const count=f.history.entries.length;
  f.location.href='https://meld.test/?page=arrangement';
  f.listeners.popstate();
@@ -89,7 +93,7 @@ test('unavailable history APIs do not break offline page switching',()=>{
 test('new work offers Save before clearing any unnamed melody, rhythm or arrangement',()=>{
  const app=fs.readFileSync(path.join(root,'app.js'),'utf8');
  const helper=app.slice(app.indexOf('function hasProjectContent()'),app.indexOf('function openProjectDialog('));
- const handler=app.slice(app.indexOf('  worksNewBtn:'),app.indexOf('  helpCloseBtn:'));
+ const handler=app.slice(app.indexOf('  worksNewBtn:'),app.indexOf('  play() {',app.indexOf('  worksNewBtn:')));
  for(const [notes,rhythmHits,tracks,expected] of [
   [[{}],[],[],'save'],
   [[],[{}],[],'save'],
@@ -115,7 +119,7 @@ test('a failed cloud delete leaves the project visible and allows retry',async()
  let rejectDelete,closeCount=0;
  const context=vm.createContext({
   pendingDeleteProjectId:'one',projects:[project],cloudSession:{user:{id:'owner'}},cloudEnabled:true,
-  els:{deleteConfirmBtn:{disabled:false},deleteDialog:{close:()=>closeCount++}},
+  els:{deleteDialog:{close:()=>closeCount++}},
   state:{activeProjectId:'one'},deleteDialogMode:'project',
   window:{MeldCloud:{deleteProject:()=>new Promise((_,reject)=>{rejectDelete=reject;})}},
   cacheBackendCollection(){},updateCloudState(){},showToast(){},renderProjects(){}
@@ -123,12 +127,12 @@ test('a failed cloud delete leaves the project visible and allows retry',async()
  vm.runInContext(handler,context);
  const pending=vm.runInContext('confirmDeleteProject()',context);
  assert.equal(context.projects[0],project);
- assert.equal(context.els.deleteConfirmBtn.disabled,true);
+ assert.equal(vm.runInContext('confirmDeleteProject.pending',context),true);
  rejectDelete(new Error('offline'));
  await pending;
  assert.equal(context.projects[0],project);
  assert.equal(context.state.activeProjectId,'one');
- assert.equal(context.els.deleteConfirmBtn.disabled,false);
+ assert.equal(vm.runInContext('confirmDeleteProject.pending',context),false);
  assert.equal(closeCount,0);
  context.window.MeldCloud.deleteProject=async()=>{};
  await vm.runInContext('confirmDeleteProject()',context);

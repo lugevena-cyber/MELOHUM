@@ -3,7 +3,7 @@ const labRecordingOwner = () => cloudSession?.user?.id ?? null;
 
 function stopLabRecording() {
   if (labRecording?.recorder.state === "recording") {
-    document.getElementById("labRecordButton").disabled=true;
+    MeldWorkspaceUI.setLabRecordingView({busy:true});
     labRecording.recorder.stop();
   }
 }
@@ -22,43 +22,37 @@ function recordLabKeyboardNote(take, midi, velocity, when, duration) {
 let labRecordingActions;
 
 function setupLabRecording() {
-  const button = document.getElementById("labRecordButton");
-  const save = document.getElementById("labSaveRecording");
-  const download = document.getElementById("labDownloadRecording");
-  const discard = document.getElementById("labDiscardRecording");
-  const midiDownload = document.getElementById("labDownloadMidi");
-  const nameField = document.getElementById("labRecordingNameField");
-  const nameInput = document.getElementById("labRecordingName");
   const player = document.getElementById("labRecordingPlayer");
-  const status = document.getElementById("labRecordingStatus");
+  const setView = MeldWorkspaceUI.setLabRecordingView;
+  let nameDraft = "";
   let finished = null;
   let previewURL = null;
   let saving = false;
+  let preparing = false;
 
   function releasePreview(){
     player.pause();
-    player.removeAttribute("src");
-    download.removeAttribute("href");
     if(previewURL)URL.revokeObjectURL(previewURL);
     previewURL=null;
     finished=null;
-    for(const element of [player,download,midiDownload,save,nameField,discard])element.hidden=true;
+    nameDraft="";
+    setView({url:"",name:"",download:"",hasMidi:false,saved:false,canSave:false});
   }
 
   function discardRecording() {
     if(saving||!finished)return;
     if(!finished.materialId&&!window.confirm("清除这段尚未入库的录音预览？"))return;
     releasePreview();
-    status.textContent="已清除录音预览";
+    setView({status:"已清除录音预览"});
   }
 
-  const recordingName = take => nameInput.value.trim() || take.defaultName;
-  const fileName = take => recordingName(take).replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "") || "Melohum-即兴录音";
-  const updateDownloads = () => {
+  const recordingName = take => nameDraft.trim() || take.defaultName;
+  const fileName = take => recordingName(take).replace(/[<>:"/\\|?*]/g, "-").replace(/[. ]+$/, "") || "Uh Hum-即兴录音";
+  const updateDownloads = (name=nameDraft) => {
     if (!finished) return;
-    download.download = fileName(finished) + "." + finished.extension;
-    save.textContent = finished.materialId ? "保存新名称" : "保存到编曲素材库";
-    save.hidden = Boolean(finished.materialId && finished.savedName === recordingName(finished));
+    nameDraft=name;
+    setView({name,url:previewURL,download:fileName(finished)+"."+finished.extension,hasMidi:finished.notes.length>0,
+      saved:Boolean(finished.materialId),canSave:!finished.materialId||finished.savedName!==recordingName(finished)});
   };
   function downloadMidi() {
     const take = finished;
@@ -79,10 +73,11 @@ function setupLabRecording() {
       stopLabRecording();
       return;
     }
-    if(saving)return;
+    if(saving||preparing)return;
     if(finished&&!finished.materialId&&!window.confirm("开始新录音会清除当前未入库的录音预览。若要保留，请先下载或保存。继续录音？"))return;
     const owner=labRecordingOwner();
-    button.disabled = true;
+    preparing=true;
+    setView({busy:true});
     let destination;
     let input;
     try {
@@ -113,13 +108,11 @@ function setupLabRecording() {
         input.disconnect();
         destination.stream.getTracks().forEach(track => track.stop());
         labRecording = null;
-        button.disabled=false;
-        button.textContent = "开始录音";
-        button.setAttribute("aria-pressed", "false");
+        setView({busy:false,active:false});
 
         const blob = new Blob(chunks, {type: recorder.mimeType || chunks[0]?.type});
         if (failure || !blob.size) {
-          status.textContent = failure?.message || "没有录到音频，可以重新录制";
+          setView({status:failure?.message || "没有录到音频，可以重新录制"});
           return;
         }
         previewURL = URL.createObjectURL(blob);
@@ -133,17 +126,9 @@ function setupLabRecording() {
         const defaultName = ("实验室即兴 · " + new Date().toLocaleString("zh-CN")).slice(0, 60);
         const extension = blob.type.includes("mp4") ? "m4a" : blob.type.includes("ogg") ? "ogg" : "webm";
         finished = {blob, duration, instrument, params, owner, defaultName, extension, notes, bpm: take.bpm};
-        nameInput.value = defaultName;
-        nameField.hidden = false;
-        player.src = previewURL;
-        player.hidden = false;
-        download.href = previewURL;
-        download.hidden = false;
-        discard.hidden = false;
-        midiDownload.hidden = !notes.length;
-        updateDownloads();
-        if(owner!==labRecordingOwner()){status.textContent="账户已切换。请下载或清除这段录音，也可以切回原账户保存。";return;}
-        status.textContent = notes.length ? `录音完成，已记录 ${notes.length} 个 MIDI 音符` : "录音完成，本次没有弹奏键盘音符";
+        updateDownloads(defaultName);
+        setView({status:owner!==labRecordingOwner()?"账户已切换。请下载或清除这段录音，也可以切回原账户保存。":
+          notes.length ? `录音完成，已记录 ${notes.length} 个 MIDI 音符` : "录音完成，本次没有弹奏键盘音符"});
       });
 
       input.connect(labOutput);
@@ -152,17 +137,16 @@ function setupLabRecording() {
       releasePreview();
       labRecording = take;
       timer = setTimeout(stopLabRecording, 10 * 60 * 1000);
-      button.textContent = "停止录音";
-      button.setAttribute("aria-pressed", "true");
-      status.textContent = "正在录制键盘，单次最多 10 分钟";
+      setView({active:true,status:"正在录制键盘，单次最多 10 分钟"});
     } catch (error) {
       if (destination) {
         try { input.disconnect(destination); } catch {}
         destination.stream.getTracks().forEach(track => track.stop());
       }
-      status.textContent = error.message;
+      setView({status:error.message});
     } finally {
-      button.disabled = false;
+      preparing=false;
+      setView({busy:false});
     }
   }
 
@@ -170,10 +154,11 @@ function setupLabRecording() {
     const take = finished;
     if (!take || saving) return;
     if (labRecordingOwner() !== take.owner) {
-      status.textContent = "账户已变更，请下载此录音，或切回开始录音时的账户";
+      setView({status:"账户已变更，请下载此录音，或切回开始录音时的账户"});
       return;
     }
-    saving = save.disabled = true;
+    saving=true;
+    setView({saving});
     const name = recordingName(take);
     try {
       if (take.materialId) {
@@ -183,7 +168,7 @@ function setupLabRecording() {
         await putMaterialRecord(MeldMaterialCore.validate({...material, name}),null,{expectedOwner:take.owner});
         take.savedName = name;
         await refreshMaterialLibrary();
-        if (take === finished) status.textContent = "录音名称已更新";
+        if (take === finished) setView({status:"录音名称已更新"});
         return;
       }
       const {blob, instrument, params} = take;
@@ -204,12 +189,13 @@ function setupLabRecording() {
       take.savedName = name;
       await refreshMaterialLibrary();
       if (take === finished) {
-        status.textContent = take.notes.length ? "已保存，可在编曲素材库载入原声或可编辑音符" : "已保存，可在编曲素材库载入原声";
+        setView({status:take.notes.length ? "已保存，可在编曲素材库载入原声或可编辑音符" : "已保存，可在编曲素材库载入原声"});
       }
     } catch (error) {
-      if (take === finished) status.textContent = "保存失败：" + error.message;
+      if (take === finished) setView({status:"保存失败：" + error.message});
     } finally {
-      saving = save.disabled = false;
+      saving=false;
+      setView({saving});
       updateDownloads();
     }
   }

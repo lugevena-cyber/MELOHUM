@@ -1,6 +1,9 @@
+import { ChannelDisclosure,ChannelBody } from "../workspace-channel";
+import { ArrangementAudioPanel,ArrangementAudioTabs,ArrangementScroller,ArrangementTimelineSurface,ArrangementPlayhead } from "../arrangement-surface";
+import { WorkspacePanel } from "../workspace-location";
 export function ArrangementPage() {
   return (
-            <section className="view-panel arrangement-view" id="arrangementView" aria-labelledby="arrangementTitle" hidden>
+            <WorkspacePanel page="arrangement" className="arrangement-view" aria-labelledby="arrangementTitle">
               <header className="arrangement-heading">
                 <div>
                   <h1 id="arrangementTitle">编曲台</h1>
@@ -31,7 +34,7 @@ export function ArrangementPage() {
                       <span data-audio-control="restoreNightPocketBtn" style={{display:"contents"}} />
                       <span data-audio-control="undoNightPocketPhrase" style={{display:"contents"}} />
                     </div>
-                    <p id="nightPocketStatus" role="status"></p>
+                    <span data-audio-control="nightPocketStatus" style={{display:"contents"}} />
                   </div>
                 </section>
                 <section className="night-pocket-demo" aria-labelledby="afterglowDriveTitle">
@@ -46,7 +49,7 @@ export function ArrangementPage() {
                       <span data-audio-control="loadAfterglowDriveBtn" style={{display:"contents"}} />
                       <span data-audio-control="restoreAfterglowDriveBtn" style={{display:"contents"}} />
                     </div>
-                    <p className="afterglow-status" id="afterglowDriveStatus" role="status"></p>
+                    <span data-audio-control="afterglowDriveStatus" style={{display:"contents"}} />
                   </div>
                 </section>
                 <div id="hongKongSessionHost"></div>
@@ -57,10 +60,7 @@ export function ArrangementPage() {
                   <div className="arrangement-transport">
                     <span data-audio-control="arrangeReturnStart" style={{display:"contents"}} />
                     <span data-audio-control="arrangePlayBtn" style={{display:"contents"}} />
-                    <div className="arrangement-time-readout">
-                      <strong id="arrangeTime">00:00.0</strong>
-                      <span id="arrangeStatus">等待播放</span>
-                    </div>
+                    <div className="arrangement-time-readout" id="arrangementReadoutHost"></div>
                   </div>
                   <div className="arrangement-toolbar-center">
                     <label className="tempo-control arrangement-tempo">
@@ -72,18 +72,13 @@ export function ArrangementPage() {
                     <span data-audio-control="arrangeSaveBtn" style={{display:"contents"}} />
                     <span data-audio-control="arrangementExportTopBtn" style={{display:"contents"}} />
                   </div>
-                  <div className="arrangement-summary">
-                    <span><b id="arrangementTrackCount">0</b> 音轨</span>
-                    <span><b id="arrangementNoteCount">0</b> 音符</span><span id="arrangementAudioSummary" hidden><b id="arrangementAudioCount">0</b> 原声</span>
-                    <span><b id="arrangementLength">00:12</b> 长度</span>
-                  </div>
+                  <div className="arrangement-summary" id="arrangementSummaryHost"></div>
                 </header>
 
               <div id="arrangementSectionControls">
                 <div className="arrangement-loop-row">
                   <span data-audio-control="arrangementLoopBtn" style={{display:"contents"}} />
-                  <output id="arrangementLoopRange" aria-live="polite">当前编曲没有段落，可载入示范曲</output>
-                  <span id="templateNowPlaying"></span>
+                  <span data-audio-control="sectionPlayback" style={{display:"contents"}} />
                 </div>
                 <div className="arrangement-section-chips" id="arrangementSections" aria-label="选择编曲段落"></div>
                 <span data-audio-control="arrangementBarLoopForm" style={{display:"contents"}} />
@@ -98,38 +93,38 @@ export function ArrangementPage() {
                     <h2>多轨时间线</h2>
                     <span data-audio-control="timelinePlayBtn" style={{display:"contents"}} />
                   </div>
-                  <div className="track-layout-tools"><span data-audio-control="aiTrackSelectTool" style={{display:"contents"}} /><span id="timelineEditActions" style={{display:"contents"}}></span><span data-audio-control="clearAllArrangementTracks" style={{display:"contents"}} /><output id="aiTrackScope" aria-live="polite">未选择轨道</output><label><input id="arrangementMoveSnap" type="checkbox" defaultChecked /> 移动吸附 1/16 音符</label><output id="trackLayoutStatus" aria-live="polite">左侧 ⇅ 排序，轨内 ↔ 左右移动</output></div>
+                  <div className="track-layout-tools"><span data-audio-control="aiTrackSelectTool" style={{display:"contents"}} /><span id="timelineEditActions" style={{display:"contents"}}></span><span data-audio-control="clearAllArrangementTracks" style={{display:"contents"}} /><span data-audio-control="aiTrackScope" style={{display:"contents"}} /><label><input id="arrangementMoveSnap" type="checkbox" defaultChecked /> 移动吸附 1/16 音符</label><span id="trackLayoutStatusHost" style={{display:"contents"}} /></div>
                   <div className="timeline-utility-shortcuts" role="group" aria-label="音频与素材工具">
-                    <span id="timelinePanelButtons" style={{display:"contents"}} />
+                    <span id="timelinePanelButtons" style={{display:"contents"}}><ArrangementAudioTabs /></span>
                   </div>
                 </header>
                 <div className="timeline-utility-panels">
               <section className="arrangement-audio-tools" aria-label="音频工具">
-              <details className="transcription-panel" id="transcriptionPanel" name="arrangement-audio"></details>
-              <details className="transcription-panel" id="stemPanel" name="arrangement-audio"></details>
+              <ArrangementAudioPanel className="transcription-panel" id="transcriptionPanel" />
+              <ArrangementAudioPanel className="transcription-panel" id="stemPanel" />
               </section>
                 <section className="material-library" id="arrangementLibrary" aria-label="编曲素材库">
-                  <details id="materialLibraryDetails">
-                    <summary><span><b>素材库房</b><small>从创作台带来的声音，随时再用</small></span><span className="material-count"><b id="materialLibraryCount">0</b> 段素材 ▾</span></summary>
+                  <ArrangementAudioPanel id="materialLibraryDetails">
+                    <summary><span><b>素材库房</b><small>从创作台带来的声音，随时再用</small></span><span className="material-count"><span data-audio-control="materialCount" style={{display:"contents"}} /> 段素材 ▾</span></summary>
                     <div className="material-library-body">
                       <div className="material-library-tools"><label className="sr-only" htmlFor="materialSearch">搜索素材</label><span data-audio-control="materialSearch" style={{display:"contents"}} /><span data-audio-control="materialImportBtn" style={{display:"contents"}} /><span data-audio-control="materialImportInput" style={{display:"contents"}} /><span data-audio-control="materialTrashToggle" style={{display:"contents"}} /></div>
-                      <div id="materialList" className="material-list"></div><p id="materialEmpty" className="material-empty">正在打开本机素材库…</p>
-                      <div className="material-selection"><output id="materialSelected">先选择一段素材</output><div><span data-audio-control="materialPreviewOriginal" style={{display:"contents"}} /><span data-audio-control="materialToMidi" style={{display:"contents"}} /><span data-audio-control="materialPreviewMelody" style={{display:"contents"}} /><span data-audio-control="materialExportBtn" style={{display:"contents"}} /><span data-audio-control="materialRemoveBtn" style={{display:"contents"}} /></div><audio id="materialOriginalAudio" controls hidden></audio></div>
+                      <div id="materialList" className="material-list"></div><div data-audio-control="materialEmpty" style={{display:"contents"}} />
+                      <div className="material-selection"><span data-audio-control="materialSelection" style={{display:"contents"}} /><div><span data-audio-control="materialPreviewOriginal" style={{display:"contents"}} /><span data-audio-control="materialToMidi" style={{display:"contents"}} /><span data-audio-control="materialPreviewMelody" style={{display:"contents"}} /><span data-audio-control="materialExportBtn" style={{display:"contents"}} /><span data-audio-control="materialRemoveBtn" style={{display:"contents"}} /></div><span data-audio-control="materialOriginalAudio" style={{display:"contents"}} /></div>
                       <div className="material-insert-controls">
                         <label>放入内容<span data-audio-control="materialInsertMode" style={{display:"contents"}} /></label>
                         <label>目标音轨<span data-audio-control="materialInsertTarget" style={{display:"contents"}} /></label>
                         <label>放入位置<span data-audio-control="materialInsertAt" style={{display:"contents"}} /></label>
-                        <label>第几小节<input id="materialInsertBar" type="number" min="1" max="999" step="1" defaultValue="1" disabled /></label>
-                        <label className="inline-check"><input id="materialUseTimbre" type="checkbox" defaultChecked /> 使用素材音色</label>
+                        <label>第几小节<span data-audio-control="materialInsertBar" style={{display:"contents"}} /></label>
+                        <label className="inline-check"><span data-audio-control="materialUseTimbre" style={{display:"contents"}} /> 使用素材音色</label>
                         <span data-audio-control="materialInsertBtn" style={{display:"contents"}} /><span data-audio-control="materialUndoInsert" style={{display:"contents"}} />
                       </div>
                       <div id="placedAudioClips" className="placed-audio-clips" aria-label="当前音轨的原声片段"></div>
-                      <p className="material-footnote" id="materialStorageNote">素材独立保存在此浏览器。原声保持自然速度；旋律随工程速度播放。换设备或清理浏览器前，请导出素材备份。</p>
+                      <div data-audio-control="materialStorageNote" style={{display:"contents"}} />
                     </div>
-                  </details>
+                  </ArrangementAudioPanel>
                 </section>
                 </div>
-                <div className="arrangement-editor">
+                <ArrangementScroller>
                   <aside className="arrangement-track-side">
                     <div className="arrangement-ruler-head">
                       <span>音轨</span>
@@ -137,20 +132,15 @@ export function ArrangementPage() {
                     </div>
                     <div className="arrangement-track-headers" id="arrangementTrackHeaders"></div>
                   </aside>
-                  <div className="arrangement-timeline">
+                  <ArrangementTimelineSurface>
                     <div className="arrangement-ruler" id="arrangementRuler" title="点击或拖动时间尺定位"></div>
                     <div className="arrangement-lanes" id="arrangementLanes"></div>
-                    <div className="arrangement-playhead" id="arrangementPlayhead"><button type="button" id="arrangementSeekHandle" role="slider" aria-label="播放位置，左右拖动定位；方向键微调" aria-valuemin={0} aria-valuemax={12} aria-valuenow={0}><span aria-hidden="true">▼</span><output id="arrangementSeekTime" aria-hidden="true">00:00.0</output></button></div>
-                    <div className="arrangement-empty" id="arrangementEmpty">
-                      <strong>还没有音轨</strong>
-                      <p>添加空白音轨，用下方键盘逐轨录制，也可填入创作台旋律。</p>
-                      <span data-audio-control="arrangementEmptyAddBtn" style={{display:"contents"}} />
-                    </div>
-                  </div>
-                </div>
+                    <ArrangementPlayhead />
+                    <span data-audio-control="arrangementEmptyAddBtn" style={{display:"contents"}} />
+                  </ArrangementTimelineSurface>
+                </ArrangementScroller>
 
-                <div id="trackRegionMenu" popover="auto">
-                </div>
+                <span id="trackRegionMenuHost" style={{display:"contents"}} />
                 <div className="track-list-actions">
                   <span data-audio-control="addEmptyTrack" style={{display:"contents"}} />
                   <span data-audio-control="removeTracks" style={{display:"contents"}} />
@@ -162,20 +152,15 @@ export function ArrangementPage() {
                     <span data-audio-control="midiConnect" style={{display:"contents"}} />
                   </header>
                   <div id="inlineRollHost"></div>
-                  <p id="inlineRollEmpty">添加音轨后即可在此编辑音符。</p>
+                  <span id="inlineRollEmptyHost" style={{display:"contents"}} />
                 </section>
               </section>
               <section className="arrangement-utility" aria-label="录制与素材工具">
                 <section className="performance-panel" aria-label="分轨键盘录制">
-                  <div className="performance-heading"><div><h2>分轨录制</h2></div><output id="performanceStatus" aria-live="polite">选择待录音轨，开始演奏</output></div>
+                  <div className="performance-heading"><div><h2>分轨录制</h2></div><span data-audio-control="performanceStatus" style={{display:"contents"}} /></div>
                   <div className="performance-controls">
                     <span data-audio-control="midiConnect" style={{display:"contents"}} />
-                    <label>待录音轨<span data-audio-control="arrangeInputTrack" style={{display:"contents"}} /></label>
-                    <label>音色<span data-audio-control="arrangeInputInstrument" style={{display:"contents"}} /></label>
-                    <label>开始拍（1=开头）<span data-audio-control="arrangeRecordBeat" style={{display:"contents"}} /></label>
-                    <label>录制方式<select id="arrangeRecordMode" aria-label="录制方式"><option value="overdub">叠录 · 保留原音符</option><option value="replace">重录 · 替换选中轨</option></select></label>
-                    <label className="inline-check"><input id="arrangeRecordQuantize" type="checkbox" defaultChecked /> 1/16 量化</label>
-                    <label className="inline-check"><input id="arrangeRecordBacking" type="checkbox" defaultChecked /> 播放已有声部</label>
+                    <div data-audio-control="recordingOptions" style={{display:"contents"}} />
                   </div>
                   <div className="performance-actions">
                     <span data-audio-control="arrangeRecordBtn" style={{display:"contents"}} />
@@ -183,31 +168,27 @@ export function ArrangementPage() {
                     <span data-audio-control="arrangeUndoTakeBtn" style={{display:"contents"}} />
                     <span data-audio-control="arrangeOpenLibraryBtn" style={{display:"contents"}} />
                     <span data-audio-control="arrangeExportBtn" style={{display:"contents"}} />
-                    <div className="performance-octave" id="arrangeOctaveControls"><span data-audio-control="arrangeOctaveDown" style={{display:"contents"}} /><span id="arrangeKeyboardRange">C3 — C5</span><span data-audio-control="arrangeOctaveUp" style={{display:"contents"}} /></div>
+                    <div data-audio-control="arrangeOctaves" style={{display:"contents"}} />
                   </div>
                   <div id="performancePlayArea" tabIndex={0} aria-label="编曲键盘与打击垫">
-                    <div className="performance-keyboard-scroll" id="arrangeKeyboardScroll"><div className="performance-keyboard" id="arrangeKeyboard" tabIndex={0} role="group" aria-label="编曲演奏键盘"></div></div>
-                    <div className="drum-pad-grid" id="arrangeDrumPads" role="group" aria-label="鼓组打击垫" hidden></div>
+                    <div data-audio-control="performanceKeyboardHosts" style={{display:"contents"}} />
                   </div>
-                  <section className="drum-step-panel" id="drumStepPanel" aria-label="16 步鼓机" hidden>
-                    <div className="drum-step-heading"><div><strong>16 步鼓机</strong><p>当前待录轨 · 从所选开始拍写入一小节 · 每步为十六分音符</p></div><div className="drum-pattern-actions" id="drumPatternHost"></div></div>
-                    <div className="drum-step-scroll"><div id="drumStepLanes"></div></div>
-                  </section>
+                  <span data-audio-control="drumSequencer" style={{display:"contents"}} />
                   <p className="performance-hint">A W S E D F T G Y H U J K 弹奏 · Z / X 切换八度 · R 开始 / 停止录制 · 按住延音，松开结束音符 · 支持和弦。录好后换一条轨，继续叠加。</p>
                 </section>
 
                 <footer className="arrangement-footer">
-                  <p><i></i> <span id="arrangementFooterStorage">编曲草稿保存在本机；保存作品可同步到已登录账户</span></p>
+                  <p><i></i> <span data-audio-control="arrangementFooterStorage" style={{display:"contents"}} /></p>
                   <span data-audio-control="arrangeBackStudioBtn" style={{display:"contents"}} />
                 </footer>
               </section>
                 <div className="arrangement-inspector">
                 <div id="arrangementAssistantDock">
-                <aside className="assistant-sidebar assistant-floating collapsed" id="assistantSidebar" aria-label="AI 编曲助手"></aside>
+                <div id="assistantSidebarHost" style={{display:"contents"}} />
                 </div>
                 <section className="track-channel-panel" id="trackChannelPanel" aria-label="音轨通道处理">
-                  <details id="trackChannelDetails"><summary><span><b>音轨通道</b><small id="trackChannelName">选择一条音轨</small></span><output id="trackChannelReduction">压缩衰减 0.0 dB</output></summary>
-                    <div className="track-channel-body" data-channel-section="basic">
+                  <ChannelDisclosure><summary><span><b>音轨通道</b><span data-audio-control="trackChannelName" style={{display:"contents"}} /></span><span data-audio-control="trackChannelMeter" style={{display:"contents"}} /></summary>
+                    <ChannelBody>
                       <div className="track-channel-pages" role="group" aria-label="通道参数分类">
                         <span data-audio-control="channelPages" style={{display:"contents"}} />
                       </div>
@@ -215,11 +196,11 @@ export function ArrangementPage() {
                     <div className="channel-visuals" data-channel-category="eq">
                       <figure><figcaption>EQ 频率响应</figcaption><canvas id="channelEqResponse" width="480" height="130" role="img" aria-label="所选音轨的 EQ 频率响应"></canvas></figure>
                       <figure><figcaption>输出波形</figcaption><canvas id="channelWaveform" width="480" height="110" role="img" aria-label="所选音轨的实时输出波形"></canvas></figure>
-                    </div><div className="track-channel-switches"><label data-channel-category="eq">滤波类型<span data-audio-control="channel-filterType" style={{display:"contents"}} /></label><label data-channel-category="compressor"><span data-audio-control="channel-compressor" style={{display:"contents"}} /> 启用压缩器</label><small>滤波、EQ、压缩和声像可边播放边调整；MIDI、采样乐器和原声录音均经过通道处理。</small></div><div id="trackChannelGroups" className="track-channel-groups"></div></div>
-                  </details>
+                    </div><div className="track-channel-switches"><label data-channel-category="eq">滤波类型<span data-audio-control="channel-filterType" style={{display:"contents"}} /></label><label data-channel-category="compressor"><span data-audio-control="channel-compressor" style={{display:"contents"}} /> 启用压缩器</label><small>滤波、EQ、压缩和声像可边播放边调整；MIDI、采样乐器和原声录音均经过通道处理。</small></div><div id="trackChannelGroups" className="track-channel-groups"></div></ChannelBody>
+                  </ChannelDisclosure>
                 </section>
                 </div>
               </div>
-            </section>
+            </WorkspacePanel>
   );
 }

@@ -11,7 +11,7 @@
       finishPerformanceKey(token);
       MeldArrangementRoll.highlightMidi(note.midi,false);
     }else{
-      els.labKeyboard.querySelector(`[data-midi="${note.midi}"]`)?.classList.remove('active');
+      MeldWorkspaceUI.setLabSounding(note.midi,token,false);
     }
   }
 
@@ -29,9 +29,9 @@
       labActiveSources=labActiveSources.filter(source=>!voice.includes(source));
     };
     const pitch=noteNameFromMidi(note.midi);
-    els.labNoteReadout.querySelector('strong').textContent=pitch.name+pitch.octave;
-    els.labStatusText.textContent=`MIDI · ${pitch.name}${pitch.octave}`;
-    els.labKeyboard.querySelector(`[data-midi="${note.midi}"]`)?.classList.add('active');
+    MeldWorkspaceUI.viewState.setLabNote(pitch.name+pitch.octave);
+    MeldWorkspaceUI.setSourceFeedback({lab:`MIDI · ${pitch.name}${pitch.octave}`});
+    MeldWorkspaceUI.setLabSounding(note.midi,token,true);
   }
 
   function receive(event){

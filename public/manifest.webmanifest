@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Melohum",
-  "short_name": "Melohum",
+  "name": "Uh Hum 嗯哼编曲",
+  "short_name": "Uh Hum",
   "description": "哼唱作曲与多轨编曲音乐工作台",
   "lang": "zh-CN",
   "start_url": "/?page=studio",
@@ -11,13 +11,13 @@
   "background_color": "#f1f2e9",
   "icons": [
     {
-      "src": "/brand/melohum-mark-192.png",
+      "src": "/brand/uh-hum-mark-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/brand/melohum-mark-512.png",
+      "src": "/brand/uh-hum-mark-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"

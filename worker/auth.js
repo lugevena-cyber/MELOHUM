@@ -4,8 +4,8 @@ import {enabledSocialProviders,socialAuthRoute} from './social-auth.js';
 const COOKIE='__Host-meld_session',TTL=7*86400000,OTP_TTL=10*60000;
 const PASSWORD=/^(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8,16}$/;
 const PASSWORD_MESSAGE='密码须为 8–16 位，仅限字母和数字，且两者都要包含';
+const SITE_OWNER_EMAIL='lugevena@gmail.com';
 const encoder=new TextEncoder();
-const ownerEmail=env=>env.MELOHUM_ADMIN_EMAIL?.trim().toLowerCase();
 let passwordWorkBusy=false;
 async function passwordKey(password,salt){
  if(passwordWorkBusy)throw new ApiError(429,'账户服务正在处理其他登录，请稍后重试');
@@ -41,8 +41,7 @@ export async function effectiveUser(request,env){
   if(!user)return null;
   const {subject,...identity}=user;
   const adminSubject=identity.authMethod==='google'?env.MELOHUM_ADMIN_GOOGLE_SUB:env.MELOHUM_ADMIN_WECHAT_OPENID;
-  const configuredOwner=ownerEmail(env);
-  const verifiedOwner=identity.authMethod==='google'&&Boolean(configuredOwner&&identity.email?.trim().toLowerCase()===configuredOwner);
+  const verifiedOwner=identity.authMethod==='google'&&identity.email===SITE_OWNER_EMAIL;
   return {...identity,isAdmin:verifiedOwner||Boolean(adminSubject&&subject===adminSubject)};
  }
  if(!/^[a-f0-9]{64}$/.test(token))return null;
@@ -53,8 +52,8 @@ export function isSiteAdmin(user,env){
  if(!user)return false;
  if(user.authMethod==='google'||user.authMethod==='wechat')return user.isAdmin===true;
  const email=user.email?.trim().toLowerCase();
- const configuredOwner=ownerEmail(env);
- return Boolean(email&&email===configuredOwner);
+ const configuredOwner=env.MELOHUM_ADMIN_EMAIL?.trim().toLowerCase();
+ return email===SITE_OWNER_EMAIL||Boolean(email&&email===configuredOwner);
 }
 async function newSession(env,user,expectedHash){
  const token=randomToken(),now=Date.now();
@@ -79,8 +78,8 @@ async function sendCode(request,env,data){
  ON CONFLICT(email,purpose) DO UPDATE SET challenge_id=excluded.challenge_id,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,consumed=0,sent_at=excluded.sent_at`).bind(email,purpose,challenge,hash,now+OTP_TTL,now).run();
  // Use a generic reset response for registered and unregistered addresses.
  const user=await first(env,'SELECT id FROM email_users WHERE email=?',email);
- const subject=purpose==='signup'?'Melohum 注册验证码':'Melohum 找回密码验证码';
- const text=`${subject}：${code}\n\n验证码 10 分钟内有效，仅能使用一次。请勿向他人透露。${purpose==='signup'?'注册时请设置 Melohum 网站专用密码，不要填写邮箱本身的密码。':'验证码确认后可为 Melohum 设置新密码；邮箱本身的密码不会改变。'}\n\n如非本人操作，请忽略此邮件。`;
+ const subject=purpose==='signup'?'Uh Hum 嗯哼编曲 注册验证码':'Uh Hum 嗯哼编曲 找回密码验证码';
+ const text=`${subject}：${code}\n\n验证码 10 分钟内有效，仅能使用一次。请勿向他人透露。${purpose==='signup'?'注册时请设置 Uh Hum 嗯哼编曲 网站专用密码，不要填写邮箱本身的密码。':'验证码确认后可为 Uh Hum 嗯哼编曲 设置新密码；邮箱本身的密码不会改变。'}\n\n如非本人操作，请忽略此邮件。`;
  try{
   if(purpose==='signup'||user){
    const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:`Bearer ${env.RESEND_API_KEY}`,'Content-Type':'application/json','Idempotency-Key':`meld-${purpose}-${challenge}`},body:JSON.stringify({from:env.AUTH_EMAIL_FROM,to:[email],subject,text}),signal:AbortSignal.timeout(10000)});
@@ -121,7 +120,7 @@ export async function authRoute(request,env){
  await limit(env,'auth-ip:'+ip,30,900000);await limit(env,'auth-email:'+email,10,900000);
  if(path==='/api/auth/signin'){
   const user=await first(env,'SELECT id,email,password_hash FROM email_users WHERE email=?',email);
-  if(!await verifyPassword(password,user?.password_hash)||!user)throw new ApiError(401,'邮箱或 Melohum 密码不正确');
+  if(!await verifyPassword(password,user?.password_hash)||!user)throw new ApiError(401,'邮箱或 Uh Hum 嗯哼编曲 密码不正确');
   return newSession(env,user,user.password_hash);
  }
  const purpose=path.endsWith('signup')?'signup':'reset',proof=await verifiedChallenge(env,email,purpose,data.code),now=Date.now();

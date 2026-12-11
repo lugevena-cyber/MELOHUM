@@ -16,16 +16,12 @@ function setAiTrackSelection(ids){
  if(typeof renderAssistantState==='function')renderAssistantState();
 }
 function syncAiTrackSelection(){
- const selected=aiSelectedTracks(),ids=new Set(selected.map(track=>track.id));
- for(const container of [els.arrangementTrackHeaders,els.arrangementLanes])for(const row of container.querySelectorAll('[data-track-id]'))row.classList.toggle('ai-selected',ids.has(row.dataset.trackId));
- const output=document.getElementById('aiTrackScope');
- if(output)output.textContent=selected.length?`已选 ${selected.length} 轨 · ${selected.map(track=>track.name).join('、')}`:'未选择轨道';
+ MeldWorkspaceUI.trackSelection.setSelectedTracks(aiSelectedTracks().map(({id,name})=>({id,name})));
 }
 function setAiTrackSelectionTool(enabled){
  if(enabled&&typeof setTimelineScissors==='function')setTimelineScissors(false);
  aiTrackSelection.enabled=enabled;
- document.getElementById('aiTrackSelectTool')?.setAttribute('aria-pressed',String(enabled));
- for(const host of [els.arrangementTrackHeaders,els.arrangementLanes])host.classList.toggle('ai-select-tool',enabled);
+ MeldWorkspaceUI.trackSelection.setSelectionTool(enabled);
 }
 function toggleAiTrackSelection(){
  if(!arrangementAssistant.busy)setAiTrackSelectionTool(!aiTrackSelection.enabled);
@@ -47,36 +43,11 @@ function clearArrangementTracksFromToolbar(){
 
 function setupAiTrackSelection(){
  for(const host of [els.arrangementTrackHeaders,els.arrangementLanes]){
-  let drag=null,suppress=false;
-  host.addEventListener('pointerdown',event=>{
-   if(arrangementAssistant.busy||!aiTrackSelection.enabled||event.button!==0||event.target.closest('button,input,select,textarea,a')||(event.target.closest('[data-timeline-region],[data-track-drag]')&&!event.ctrlKey&&!event.metaKey)||layoutLocked())return;
-   event.preventDefault();event.stopImmediatePropagation();
-   const box=document.createElement('div');box.className='ai-track-marquee';document.body.append(box);
-   drag={id:event.pointerId,x:event.clientX,y:event.clientY,box,initial:event.ctrlKey||event.metaKey?aiSelectedTracks().map(track=>track.id):[],row:event.target.closest('[data-track-id]')?.dataset.trackId,moved:false};
-   host.setPointerCapture(event.pointerId);
-  },true);
-  host.addEventListener('pointermove',event=>{
-   if(!drag||event.pointerId!==drag.id)return;
-   event.preventDefault();event.stopImmediatePropagation();
-   const left=Math.min(drag.x,event.clientX),top=Math.min(drag.y,event.clientY),right=Math.max(drag.x,event.clientX),bottom=Math.max(drag.y,event.clientY);
-   if(Math.hypot(right-left,bottom-top)<5&&!drag.moved)return;
-   drag.moved=true;Object.assign(drag.box.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});
-   const hits=[...host.querySelectorAll('[data-track-id]')].filter(row=>{const r=row.getBoundingClientRect();return r.right>left&&r.left<right&&r.bottom>top&&r.top<bottom;}).map(row=>row.dataset.trackId);
-   setAiTrackSelection([...new Set([...drag.initial,...hits])]);
-  },true);
-  const finish=(event,cancel=false)=>{
-   if(!drag||event.pointerId!==drag.id)return;
-   const saved=drag;drag=null;saved.box.remove();
-   if(cancel)setAiTrackSelection(saved.initial);
-   else if(!saved.moved){const ids=new Set(saved.initial);if(saved.row){if(ids.has(saved.row))ids.delete(saved.row);else ids.add(saved.row);}setAiTrackSelection([...ids]);}
-   if(host.hasPointerCapture(event.pointerId))host.releasePointerCapture(event.pointerId);
-   suppress=true;setTimeout(()=>{suppress=false;},0);event.stopImmediatePropagation();
-  };
-  host.addEventListener('pointerup',event=>finish(event),true);
-  host.addEventListener('pointercancel',event=>finish(event,true),true);
-  host.addEventListener('lostpointercapture',event=>finish(event,true),true);
-  host.addEventListener('click',event=>{if(suppress){event.preventDefault();event.stopImmediatePropagation();}},true);
+  MeldWorkspaceUI.trackSelection.bindTrackMarquee(host,{
+   locked:()=>arrangementAssistant.busy||layoutLocked(),
+   selected:()=>aiSelectedTracks().map(track=>track.id),
+   select:setAiTrackSelection,
+  });
  }
- document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.target.closest('input,textarea,[contenteditable]'))setAiTrackSelection([]);});
  syncAiTrackSelection();
 }

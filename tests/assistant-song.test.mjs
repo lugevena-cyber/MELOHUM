@@ -29,7 +29,7 @@ test('generation requires login; missing model configuration fails clearly',asyn
 });
 test('model response is validated and credentials only go to the configured upstream',async()=>{
  const original=globalThis.fetch;let calls=0;
- globalThis.fetch=async(url,opts)=>{calls++;assert.equal(url,'https://model.example/chat/completions');assert.equal(opts.headers.Authorization,'Bearer private-test');const body=JSON.parse(opts.body);assert.ok(body.messages[0].content.includes('ORIGINAL'));assert.match(body.messages[0].content,/Melohum 长期编曲规则/);assert.match(body.messages[0].content,/不得为了连贯/);return Response.json({choices:[{message:{content:JSON.stringify(song())}}]});};
+ globalThis.fetch=async(url,opts)=>{calls++;assert.equal(url,'https://model.example/chat/completions');assert.equal(opts.headers.Authorization,'Bearer private-test');const body=JSON.parse(opts.body);assert.ok(body.messages[0].content.includes('ORIGINAL'));assert.match(body.messages[0].content,/Uh Hum 嗯哼编曲 长期编曲规则/);assert.match(body.messages[0].content,/不得为了连贯/);return Response.json({choices:[{message:{content:JSON.stringify(song())}}]});};
  const env={MUSIC_AI_URL:'https://model.example/chat/completions',MUSIC_AI_MODEL:'test',MUSIC_AI_KEY:'private-test',DB:{prepare:()=>({bind:()=>({all:async()=>({results:[{count:1}]})})})}};
  try{const result=await generateSong(new Request('https://test',{method:'POST',body:JSON.stringify({message:'写电子乐',catalog})}),env,{id:'one'});const data=await result.json();assert.equal(data.song.tracks.length,4);assert.equal(JSON.stringify(data).includes('private-test'),false);assert.equal(calls,1);}finally{globalThis.fetch=original;}
 });
@@ -204,10 +204,9 @@ test('the assistant offers the recovery draft, applies it on demand and can undo
   if(!nodes.has(key))nodes.set(key,{value:'',replaceChildren(){},append(){}});
   return nodes.get(key);
  };
- node('assistantMode').value='online';
  let confirmed=false;
  const playback=[];
- const ctx=vm.createContext({structuredClone,AbortSignal,window:{confirm:()=>confirmed},document:{getElementById:node,createElement:()=>({})},
+ const ctx=vm.createContext({structuredClone,AbortSignal,MeldWorkspaceUI:{getAssistantSettings:()=>({preferRecorded:true})},window:{confirm:()=>confirmed},document:{getElementById:node,createElement:()=>({})},
   fetch:async()=>Response.json(data),assistantChatStorageKey:()=>'test-account',readSnapshot:()=>structuredClone(current),writeSnapshot:s=>{current=structuredClone(s);},
   instruments,MeldPianoRollCore:{label:()=> 'A4'},get arrangement(){return current;},makeId:()=>String(++id),performanceInput:{},drumKitFromTrack:()=>false,isSampledInstrument:()=>false,
   playArrangement:(offset,options)=>playback.push({offset,...options}),
@@ -215,8 +214,8 @@ test('the assistant offers the recovery draft, applies it on demand and can undo
  for(const file of ['assistant-engine.js','arrangement-assistant.js'])vm.runInContext(await readFile(new URL('../public/'+file,import.meta.url),'utf8'),ctx);
  vm.runInContext("assistantSnapshot=readSnapshot; assignAssistantSnapshot=writeSnapshot; assistantCatalog=()=>instruments; assistantContext=()=>({...readSnapshot(),catalog:instruments}); appendAssistantMessage=renderAssistantState=renderAssistantImages=()=>{}; arrangementAssistant.connected=true;",ctx);
  await vm.runInContext("requestArrangementAssistance('生成 32 小节 Dubstep，140 BPM')",ctx);
- assert.match(node('assistantPlanLabel').textContent,/规则草稿/);
- assert.equal(node('assistantPlan').hidden,false);
+ assert.match(vm.runInContext('arrangementAssistant.pending.planLabel',ctx),/规则草稿/);
+ assert.ok(vm.runInContext('arrangementAssistant.pending.prepared.changes.length > 0',ctx));
  assert.deepEqual(current,original);
  vm.runInContext('applyAssistantExperiment()',ctx);
  assert.deepEqual(current,original);
@@ -262,7 +261,7 @@ test('the SawLead edit rewrites just its notes and playable sound',async()=>{
  assert.equal(ai.trackEditRequest('只换第2轨音色，旋律不变',tracks,'bass').notes,false);
 });
 
-test('a vague artist reference combines Melohum studies and public lookup',async t=>{
+test('a vague artist reference combines Uh Hum studies and public lookup',async t=>{
  const {musicReferences}=await import('../worker/music-references.js');
  t.mock.method(globalThis,'fetch',async address=>{
   const url=new URL(address);

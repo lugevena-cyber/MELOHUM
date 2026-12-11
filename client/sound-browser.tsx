@@ -1,3 +1,4 @@
+import { WorkspaceButton } from "./workspace-command";
 import { useEffect, useRef, useState } from 'react';
 
 const categories = { all: '全部', keys: '键盘', guitar: '吉他', bass: '贝斯', drums: '鼓组', ambient: '氛围' } as const;
@@ -107,8 +108,8 @@ export function SoundBrowser({ library }: { library?: SoundLibrary }) {
     <div className="sound-toolbar">
       <div className="sound-filters" role="group" aria-label="乐器分类">
         {(Object.keys(categories) as Category[]).map(key => (
-          <button key={key} type="button" data-sound-filter={key} aria-pressed={key === category}
-            onClick={() => updateFilter(key, query)}>{categories[key]}</button>
+          <WorkspaceButton key={key} type="button" data-sound-filter={key} aria-pressed={key === category}
+            onClick={() => updateFilter(key, query)}>{categories[key]}</WorkspaceButton>
         ))}
       </div>
       <label className="sound-search">
@@ -126,10 +127,10 @@ export function SoundBrowser({ library }: { library?: SoundLibrary }) {
       <p id="soundLibraryCount" className="sound-count" role="status">
         {library ? `${scope}显示 ${visible.size} / ${samples.length} 条采样` : ''}
       </p>
-      <button type="button" id="soundLibraryReset" hidden={category === 'all' && query === ''} onClick={() => {
+      <WorkspaceButton type="button" id="soundLibraryReset" hidden={category === 'all' && query === ''} onClick={() => {
         updateFilter('all', '');
         input.current?.focus();
-      }}>清除搜索与筛选</button>
+      }}>清除搜索与筛选</WorkspaceButton>
     </div>
     <ul id="soundSampleList" className="sound-sample-list">
       {samples.map(sample => (

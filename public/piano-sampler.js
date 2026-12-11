@@ -6,15 +6,23 @@ function grandPianoTrackBase(track){const definition=getInstrumentDefinition(tra
 function tracksNeedGrandPiano(tracks){return tracks.some(track=>track.notes?.length&&isGrandPianoInstrument(grandPianoTrackBase(track)));}
 function grandPianoPlayable(context){return grandPianoBank.ready&&grandPianoBank.context===context;}
 function renderGrandPianoStatus(){
- const output=document.getElementById('grandPianoStatus');if(!output)return;
- const selected=getInstrumentDefinition(state.instrument),base=selected.baseInstrument||selected.id,bank=typeof stringBankFor==='function'&&stringBankFor(base)||grandPianoBank,roots=bank.roots||GRAND_PIANO_ROOTS;
- document.getElementById('grandPianoPanel').hidden=!(isGrandPianoInstrument(base)||(typeof stringBankFor==='function'&&stringBankFor(base)));
- document.getElementById('sampleInstrumentTitle').textContent=(isGrandPianoInstrument(base)?'Grand Piano':bank.id==='guitar-electric'?'Electric Guitar':'Acoustic / Electric Bass')+' · '+selected.name;
- document.getElementById('sampleInstrumentDetail').textContent=isGrandPianoInstrument(base)?'真实琴槌起音、琴弦共鸣与自然余韵':'真实拨弦录音 · 按当前音色调整包络、亮度和效果';
- const credit=document.getElementById('sampleInstrumentCredit');credit.href=isGrandPianoInstrument(base)?'samples/grand-piano/ATTRIBUTION.txt':'samples/strings-ATTRIBUTION.txt';credit.textContent=isGrandPianoInstrument(base)?'Alexander Holm / Salamander · CC BY 3.0':'Karoryfer / VSCO / tonejs-instruments · 采样署名';
- output.textContent=bank.error?`采样未载入：${bank.error}。点击试听可重试。`:bank.ready?`真实录音采样已就绪 · ${roots.length} 个采样音位 · 可用于分轨录制`:`正在准备真实乐器采样 ${bank.loaded} / ${roots.length}…`;
- const embedded=window.MELD_EMBEDDED_SAMPLES?.[bank.id||'grand-piano'];if(bank.ready&&roots.every(root=>typeof embedded?.[root.file]==='string'))output.textContent='内置'+output.textContent;
- const button=document.getElementById('grandPianoAuditionBtn');button.textContent=grandPianoBank.preview?'■ 停止试听':bank.error?'重新载入并试听':isGrandPianoInstrument(base)?'▶ 试听 Grand Piano':'▶ 试听'+selected.name;button.disabled=Boolean(bank.promise)&&!bank.ready;
+ const selected=getInstrumentDefinition(state.instrument),base=selected.baseInstrument||selected.id;
+ const piano=isGrandPianoInstrument(base),strings=typeof stringBankFor==='function'&&stringBankFor(base);
+ const bank=strings||grandPianoBank,roots=bank.roots||GRAND_PIANO_ROOTS;
+ const embedded=window.MELD_EMBEDDED_SAMPLES?.[bank.id||'grand-piano'];
+ const embeddedReady=bank.ready&&roots.every(root=>typeof embedded?.[root.file]==='string');
+ const sampleInfo=bank.error?'采样未载入：'+bank.error+'。点击试听可重试。':bank.ready
+  ?(embeddedReady?'内置':'')+'真实录音采样已就绪 · '+roots.length+' 个采样音位 · 可用于分轨录制'
+  :'正在准备真实乐器采样 '+bank.loaded+' / '+roots.length+'…';
+ MeldWorkspaceUI.setStudioCapture({
+  sampleVisible:Boolean(piano||strings),sampleInfo,
+  sampleTitle:(piano?'Grand Piano':bank.id==='guitar-electric'?'Electric Guitar':'Acoustic / Electric Bass')+' · '+selected.name,
+  sampleDetail:piano?'真实琴槌起音、琴弦共鸣与自然余韵':'真实拨弦录音 · 按当前音色调整包络、亮度和效果',
+  sampleCreditUrl:piano?'samples/grand-piano/ATTRIBUTION.txt':'samples/strings-ATTRIBUTION.txt',
+  sampleCredit:piano?'Alexander Holm / Salamander · CC BY 3.0':'Karoryfer / VSCO / tonejs-instruments · 采样署名',
+  sampleButton:grandPianoBank.preview?'■ 停止试听':bank.error?'重新载入并试听':piano?'▶ 试听 Grand Piano':'▶ 试听'+selected.name,
+  sampleBusy:Boolean(bank.promise)&&!bank.ready,
+ });
 }
 async function prepareGrandPiano(context=getAudioContext()){
  if(grandPianoPlayable(context))return;

@@ -4,9 +4,7 @@ const performanceElement = id => document.getElementById(id);
 function selectedPerformanceTrack() { return arrangement.tracks.find(track=>track.id===performanceInput.trackId); }
 function renderPerformanceKeyboard() {
   const drum = Boolean(drumKitFromTrack(selectedPerformanceTrack()));
-  performanceElement('arrangeDrumPads').hidden = !drum;
-  performanceElement('arrangeKeyboardScroll').hidden = drum;
-  performanceElement('arrangeOctaveControls').hidden = drum;
+  MeldWorkspaceUI.setPerformanceKeyboard({drum,octave:performanceInput.octave});
   const track=selectedPerformanceTrack(),sourcePads=window.MeldSourceInstruments?.drumPads?.(track?.instrumentBase||track?.instrument);
   MeldWorkspaceUI.controls.renderPerformancePads(performanceElement('arrangeDrumPads'),
     sourcePads||drumPadsForKit(drumKitFromTrack(track)),performanceKeyActions);
@@ -26,49 +24,29 @@ function renderPerformanceKeyboard() {
   }));
   MeldWorkspaceUI.controls.renderPerformanceKeys(performanceElement('arrangeKeyboard'),keys,performanceKeyActions);
   performanceInput.keyboardOctave=keyboardSignature;
-  performanceElement('arrangeKeyboardRange').textContent=`C${performanceInput.octave} — C${performanceInput.octave+2}`;
-  performanceElement('arrangeOctaveDown').disabled=performanceInput.octave<=1;
-  performanceElement('arrangeOctaveUp').disabled=performanceInput.octave>=5;
+}
+function performanceStatus(track,rec){
+  if(performanceInput.preparing)return '正在准备音色与原声伴奏，可点击播放键取消';
+  if(rec)return `正在录制「${track?.name}」 · 已写入 ${rec.pending.length} 个音符`;
+  return track?`待录：「${track.name}」 · ${getInstrumentDefinition(track.instrument).name}`:'请先添加音轨';
 }
 function renderPerformancePanel() {
   if(!performanceElement('arrangeInputTrack'))return;
   if(!selectedPerformanceTrack())performanceInput.trackId=arrangement.tracks[0]?.id||null;
-  const track=selectedPerformanceTrack(),rec=performanceInput.recording,locked=Boolean(rec||performanceInput.preparing);
-  const trackSelect=performanceElement('arrangeInputTrack');
-  const choices=arrangement.tracks.map((t,i)=>`<option value="${escapeHtml(t.id)}">${String(i+1).padStart(2,'0')} · ${escapeHtml(t.name)}</option>`).join('');
-  if(trackSelect.innerHTML!==choices)trackSelect.innerHTML=choices;
-  trackSelect.value=track?.id||'';
-  const instrumentSelect=performanceElement('arrangeInputInstrument');
-  const instruments=instrumentSelectOptions();
-  if(instrumentSelect.innerHTML!==instruments)instrumentSelect.innerHTML=instruments;
-  instrumentSelect.value=track?.instrument||'piano';
-  for(const id of ['arrangeInputTrack','arrangeInputInstrument','arrangeRecordBeat','arrangeRecordMode','arrangeRecordQuantize','arrangeRecordBacking'])performanceElement(id).disabled=locked||!track;
-  performanceElement('arrangeRecordBtn').disabled=!track||Boolean(performanceInput.preparing);
-  performanceElement('arrangeRecordBtn').textContent=rec?'■ 停止录制':'● 开始录制';
-  performanceElement('arrangeRecordBtn').classList.toggle('recording',Boolean(rec));
-  performanceElement('arrangeCancelTakeBtn').disabled=!rec;
-  performanceElement('arrangeUndoTakeBtn').disabled=Boolean(rec)||!performanceInput.history.length;
-  const hasNotes=arrangement.tracks.some(MeldMaterialCore.hasContent);
-  performanceElement('arrangeSaveBtn').disabled=locked||!hasNotes;
-  const canExport=!locked&&arrangement.tracks.some(t=>t.notes.length);
-  const hasAudio=arrangement.tracks.some(track=>track.audioClips?.length);
-  for(const id of ['arrangeExportBtn','arrangementExportTopBtn']){
-    const button=performanceElement(id);
-    button.disabled=!canExport;
-    button.title=locked?'停止录制后可导出 MIDI':hasAudio?
-      'MIDI 只包含可编辑音符，原声片段不会导出':'导出可编辑音符为多轨 MIDI';
-  }
-  for(const el of [els.tempoInput,els.arrangementTempoInput,els.addTrackBtn,els.arrangeAutoFillBtn])el.disabled=locked;
-  document.querySelectorAll('[data-track-delete],[data-track-timbre]').forEach(el=>{el.disabled=locked;});
-  syncArrangementTrackSelection();
-  document.querySelectorAll('[data-track-arm]').forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.trackArm===track?.id)));
-  document.querySelectorAll('[data-track-mute]').forEach(el=>{el.disabled=Boolean(performanceInput.preparing);});
-  document.querySelectorAll('[data-track-solo]').forEach(button=>{
-    const item=arrangement.tracks.find(track=>track.id===button.dataset.trackSolo);
-    button.disabled=locked||!item||!MeldMaterialCore.hasContent(item);
+  const track=selectedPerformanceTrack(),rec=performanceInput.recording;
+  const choices = arrangement.tracks.map((item,index)=>({
+    value:item.id,label:String(index+1).padStart(2,'0')+' · '+item.name,
+  }));
+  MeldWorkspaceUI.setPerformancePanel({
+    trackId:track?.id||'',instrument:track?.instrument||'piano',
+    tracks:choices,instruments:instrumentOptionGroups(),recording:Boolean(rec),preparing:Boolean(performanceInput.preparing),
+    canUndo:performanceInput.history.some(entry=>arrangement.tracks.some(track=>track.id===entry.trackId)),
+    hasContent:arrangement.tracks.some(MeldMaterialCore.hasContent),
+    hasNotes:arrangement.tracks.some(track=>track.notes.length),
+    hasAudio:arrangement.tracks.some(MeldMaterialCore.hasAudio),
+    status:performanceStatus(track,rec),
   });
-  const status=performanceInput.preparing?'正在准备音色与原声伴奏，可点击播放键取消':rec?`正在录制「${track?.name}」 · 已写入 ${rec.pending.length} 个音符`:track?`待录：「${track.name}」 · ${getInstrumentDefinition(track.instrument).name}`:'请先添加音轨';
-  if(performanceElement('performanceStatus').textContent!==status)performanceElement('performanceStatus').textContent=status;
+  syncArrangementTrackSelection();
   renderPerformanceKeyboard();
   renderDrumSequencer();
   renderMaterialLibrary();
@@ -91,7 +69,7 @@ function performanceSourceTime(time) {
 }
 function refreshPerformanceKeyLights() {
   const sounding=new Set([...performanceInput.keys.values()].map(key=>key.midi));
-  document.querySelectorAll('[data-perform-midi]').forEach(key=>key.classList.toggle('active',sounding.has(Number(key.dataset.performMidi))));
+  MeldWorkspaceUI.setPerformanceKeyboard({sounding});
 }
 function startPerformanceKey(token,midi,velocity=1,previewTrack=null) {
   if(performanceInput.keys.has(token))return;
@@ -120,6 +98,7 @@ function finishPerformanceKey(token) {
     const note={midi:key.midi,start:Math.round(start*1000)/1000,duration:Math.round(duration*1000)/1000,velocity:key.velocity,confidence:1,manualEdited:true};
     rec.pending.push(note);
     const track=arrangement.tracks.find(t=>t.id===rec.trackId);
+    MeldWorkspaceUI.setPerformancePanel({status:performanceStatus(track,rec)});
     if(track)track.notes=[...(rec.mode==='replace'?[]:rec.before),...rec.pending].map(n=>({...n})).sort((a,b)=>a.start-b.start||a.midi-b.midi);
     if (track && !rec.previewFrame) {
       rec.previewFrame = requestAnimationFrame(() => {
@@ -170,7 +149,7 @@ async function startPerformanceTake() {
     const position=performanceSourceTime(context.currentTime);
     arrangement.duration=Math.max(arrangement.duration,Math.ceil((position+2)/4)*4);
     updateArrangementPlayhead(position);
-    els.arrangeStatus.textContent=`正在录制「${track.name}」`;
+    setArrangementPlaybackStatus(`正在录制「${track.name}」`);
     performanceInput.raf=requestAnimationFrame(tick);
   };
   performanceInput.raf=requestAnimationFrame(tick);
@@ -193,7 +172,7 @@ function stopPerformanceTake(cancel=false) {
   showToast(cancel?'已取消本次录制，原音符已恢复':rec.pending.length?`已录入 ${rec.pending.length} 个音符，可换轨继续录制`:'没有弹奏新音符，原音轨已保留');
 }
 function undoPerformanceTake() {
-  if(performanceInput.recording)return;
+  if(performanceInput.recording||performanceInput.preparing)return;
   let entry=performanceInput.history.pop();while(entry&&!arrangement.tracks.some(t=>t.id===entry.trackId))entry=performanceInput.history.pop();
   if(!entry)return;
   stopArrangementPlayback();releasePerformanceKeys();
@@ -237,7 +216,7 @@ function createArrangementMidi(source=arrangement) {
 }
 function exportArrangementMidi() {
   const blob=createArrangementMidi();if(!blob)return;
-  const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download='Melohum-Arrangement.mid';anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
+  const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download='Uh Hum-Arrangement.mid';anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
   showToast('已导出含独立音轨与乐器信息的 MIDI');
 }
 function exportSavedProjectMidi(project) {
@@ -246,7 +225,7 @@ function exportSavedProjectMidi(project) {
   if(!tracks.length&&project.notes?.length)tracks=[{id:'saved-melody',name:project.title||'旋律',instrument:project.instrument||'piano',instrumentBase:project.instrumentBase||project.instrument||'piano',volume:100,muted:false,notes:project.notes}];
   const source={tracks,bpm:Number(project.arrangementBpm)||Number(project.tempo)||84,baseBpm:Number(project.arrangementBaseBpm)||Number(project.arrangementBpm)||Number(project.tempo)||84,sections:project.arrangementSections||[]};
   const blob=createArrangementMidi(source);if(!blob){showToast('这首作品还没有可导出的音符');return;}
-  const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=`Melohum-${String(project.title||'作品').replace(/[\\/:*?"<>|]/g,'_')}.mid`;anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
+  const url=URL.createObjectURL(blob),anchor=document.createElement('a');anchor.href=url;anchor.download=`Uh Hum-${String(project.title||'作品').replace(/[\\/:*?"<>|]/g,'_')}.mid`;anchor.click();window.setTimeout(()=>URL.revokeObjectURL(url),2000);
   showToast('已从作品卡片导出分轨 MIDI');
 }
 window.MeldPerformanceExport={exportProjectMidi:exportSavedProjectMidi};
@@ -257,17 +236,15 @@ const performanceKeyActions = {
 };
 
 function setupPerformanceKeyboard() {
-  document.addEventListener('keydown',event=>{
-    if(event.defaultPrevented||state.currentView!=='arrangement'||event.target.closest('input,textarea,select,[contenteditable=true]')||document.querySelector('dialog[open]')||event.ctrlKey||event.metaKey||event.altKey)return;
+  MeldWorkspaceUI.registerWorkspaceShortcuts({page:'arrangement',priority:10,down(event){
+    if(event.ctrlKey||event.metaKey||event.altKey||event.target.closest?.('#assistantSidebar'))return;
     const key=String(event.key||'').toLowerCase();
     if(LAB_KEY_MAP[key]!==undefined){event.preventDefault();if(!event.repeat)startPerformanceKey(`key:${key}`,drumKitFromTrack(selectedPerformanceTrack()) ? DRUM_KEY_MAP[key] : LAB_KEY_MAP[key]-60+(performanceInput.octave+1)*12);}
     else if(key==='r'&&!event.repeat){event.preventDefault();startPerformanceTake();}
     else if((key==='z'||key==='x')&&!event.repeat){event.preventDefault();if(!drumKitFromTrack(selectedPerformanceTrack()))changePerformanceOctave(key==='z'?-1:1);}
     else if(event.key==='Escape'&&performanceInput.recording){event.preventDefault();stopPerformanceTake(true);}
     else if(event.code==='Space'&&performanceInput.recording){event.preventDefault();stopPerformanceTake();}
-  });
-  document.addEventListener('keyup',event=>finishPerformanceKey(`key:${String(event.key||'').toLowerCase()}`));
-  window.addEventListener('blur',()=>{releasePerformanceKeys();if(performanceInput.recording)stopPerformanceTake();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){releasePerformanceKeys();if(performanceInput.recording)stopPerformanceTake();}});
+  },up(event){finishPerformanceKey('key:'+String(event.key||'').toLowerCase());},
+  release(){releasePerformanceKeys();if(performanceInput.recording)stopPerformanceTake();}});
   renderPerformanceKeyboard();
 }

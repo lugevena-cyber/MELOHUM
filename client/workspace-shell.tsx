@@ -13,7 +13,7 @@ export function WorkspaceShell({children}: {children: ReactNode}) {
         </nav>
 
         <div className="top-actions">
-          <span className="save-state" id="cloudStatus"><i></i> 未连接云端</span>
+          <span id="cloudStatusHost" style={{display:"contents"}} />
           <span data-audio-control="helpBtn" style={{display:"contents"}} />
           <span id="workspaceInboxLauncher" style={{display:"contents"}} />
           <span id="workspaceAdminLauncher" style={{display:"contents"}} />
@@ -24,13 +24,14 @@ export function WorkspaceShell({children}: {children: ReactNode}) {
         <div id="workspaceToolbar" className="workspace-toolbar" role="region" aria-label="当前工作区工具" hidden></div>
       </header>
 
-      <aside className="standalone-mode-note" id="standaloneModeNote" hidden><strong>离线文件模式 · 真实采样已内置</strong><span>可直接试听、编曲与导出 MIDI。账户数据库请双击“启动Melohum.cmd”，或查看随包的“离线使用说明”。</span></aside>
+      <span id="standaloneModeHost" style={{display:"contents"}} />
       {children}
 
       <footer className="site-footer">
-        <span>Melohum / 让旋律先被听见</span>
+        <span>Uh Hum 嗯哼编曲 / 让旋律先被听见</span>
         <span>所有声音均在你的浏览器中处理</span>
-        <span>SPACE 播放 · R 录音</span>
+        <span id="workspaceShortcutHost">SPACE 播放 · R 录音</span>
+        <a className="site-footer-filing" href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">津ICP备2026019479号-1</a>
       </footer>
     </div>
   </>;

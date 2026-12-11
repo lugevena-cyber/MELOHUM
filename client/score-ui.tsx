@@ -1,17 +1,8 @@
-import { useStore } from 'zustand';
+import { createStore,useStore } from 'zustand';
 import { bindScorePan } from './score-viewport';
 import type { createScoreViewport } from './score-viewport';
-import { Fragment,useRef,useState } from 'react';
-import type { ReactNode } from 'react';
-import { flushSync } from 'react-dom';
-import { createRoot } from 'react-dom/client';
-
-const roots=new WeakMap<HTMLElement,ReturnType<typeof createRoot>>();
-function render(host:HTMLElement,content:ReactNode) {
-  let root=roots.get(host);
-  if(!root){root=createRoot(host);roots.set(host,root);}
-  flushSync(()=>root.render(content));
-}
+import { useRef,useState } from 'react';
+import { renderWorkspaceControl as render } from "./workspace-react";
 
 type Digit={text:string;octave:number};
 type ScoreNote={length:number;start:number;labels:Digit[];extension?:number;lines?:number;dots?:number;tuplet?:number;detail?:boolean;to?:boolean};
@@ -35,6 +26,16 @@ function ScorePaper({data,metadata,expression}:{data?:WrittenScore|RecognizedSco
   </div>;
 }
 
+const playingTokens=createStore(()=>[] as string[]);
+export function setPlayingScoreTokens(ids:string[]) {
+  const previous=playingTokens.getState();
+  if(previous.length!==ids.length||previous.some((id,index)=>id!==ids[index])) playingTokens.setState(ids,true);
+}
+function ScoreToken({id,children,...attributes}:React.ComponentPropsWithoutRef<"span"> & {id:string}) {
+  const playing=useStore(playingTokens,ids=>ids.includes(id));
+  return <span {...attributes} className={playing?"score-numbered-token playing":"score-numbered-token"} data-token={id}>{children}</span>;
+}
+
 function NumberedScore({data,expression}:{data:WrittenScore|RecognizedScore;expression?:string}) {
   const bars=data.recognized?data.bars:data.bars.map(voices=>({voices,number:undefined,meter:undefined,start:undefined,end:undefined}));
   return <div className="score-numbered" data-bar-beats={data.beatsPerBar}>
@@ -47,7 +48,7 @@ function NumberedScore({data,expression}:{data:WrittenScore|RecognizedScore;expr
         {voice.map((note,noteIndex)=>{
           const rest=note.labels.every(label=>label.text==='0');
           const extensions=data.recognized?note.extension??0:Math.max(0,Math.floor(note.length/8)-1);
-          return <span className="score-numbered-token" key={noteIndex} data-ticks={data.recognized?note.length*8:note.length}
+          return <ScoreToken id={[index,staffIndex,voiceIndex,noteIndex].join(":")} key={noteIndex} data-ticks={data.recognized?note.length*8:note.length}
             data-onset={data.recognized?note.start:note.start/8} data-lines={data.recognized?note.lines:undefined}>
             <span className="score-numbered-digits">{note.labels.map((label,index)=><span key={index}
               data-above={label.octave>0?'·'.repeat(label.octave):''} data-below={label.octave<0?'·'.repeat(-label.octave):''}>{label.text}</span>)}</span>
@@ -55,7 +56,7 @@ function NumberedScore({data,expression}:{data:WrittenScore|RecognizedScore;expr
             {data.recognized&&'.'.repeat(note.dots??0)}
             {data.recognized&&(note.tuplet||note.detail)?<sup>{note.tuplet??(Number(note.length.toFixed(2))+' 拍')}</sup>:null}
             {note.to&&!rest?'⌒':''}
-          </span>;
+          </ScoreToken>;
         })}
       </div>))}
     </section>)}
@@ -118,10 +119,6 @@ function PitchCorrection({options}:{options:Correction}) {
 
 export function renderScoreCorrection(host:HTMLElement,options?:Correction) {
   render(host,options?.parts.length?<PitchCorrection options={options}/>:null);
-}
-
-export function renderScoreInfo(host:HTMLElement,rows:[string,string][]) {
-  render(host,rows.map(([key,value],index)=><Fragment key={index}><dt>{key}</dt><dd>{value}</dd></Fragment>));
 }
 
 export function renderScoreWarnings(host:HTMLElement,warnings:string[]) {

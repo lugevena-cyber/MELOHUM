@@ -1,7 +1,7 @@
 function arrangementTemplateSnapshot(){return arrangementDocument.snapshot(state.activeProjectId,cloneArrangementTrackData);}
 function restoreBeforeTemplate(){
  const raw=localStorage.getItem(accountStorageKey('meld.template-backup.v1'));if(!raw)return;
- try{const backup=JSON.parse(raw);globalThis.MeldNightPocket?.pausePreview();stopPerformanceTake();releasePerformanceKeys();stopArrangementPlayback();Object.assign(arrangement,backup);state.activeProjectId=backup.activeProjectId||null;performanceInput.history=[];performanceInput.trackId=arrangement.tracks[0]?.id||null;els.tempoInput.value=String(arrangement.bpm);persistArrangement();renderArrangement();showToast('已恢复载入模板前的编曲');}catch{showToast('恢复副本无法读取');}
+ try{const backup=JSON.parse(raw);globalThis.MeldNightPocket?.pausePreview();stopPerformanceTake();releasePerformanceKeys();stopArrangementPlayback();Object.assign(arrangement,backup);state.activeProjectId=backup.activeProjectId||null;performanceInput.history=[];performanceInput.trackId=arrangement.tracks[0]?.id||null;MeldWorkspaceUI.setWorkspaceTempo("studio",arrangement.bpm);persistArrangement();renderArrangement();showToast('已恢复载入模板前的编曲');}catch{showToast('恢复副本无法读取');}
 }
 let loopSelection = null;
 let sectionLoopEnabled = false;
@@ -34,11 +34,7 @@ function arrangementSectionRange(){
 }
 function renderArrangementSectionControls(){
  const barRange=activeArrangementLoop();
- const barButton=performanceElement('arrangementBarLoopBtn');
- barButton?.setAttribute('aria-pressed',String(Boolean(barLoop)));
- if(barButton)barButton.textContent=barLoop?'停止小节循环':'循环选中轨道';
- const barStatus=performanceElement('arrangementBarLoopStatus');
- if(barStatus)barStatus.textContent=barLoop&&barRange?`第 ${barLoop.first}–${barLoop.last} 小节 · ${arrangement.tracks.filter(track=>barLoop.trackIds.includes(track.id)).map(track=>track.name).join('、')}`:'';
+ const barStatus=barLoop&&barRange?`第 ${barLoop.first}–${barLoop.last} 小节 · ${arrangement.tracks.filter(track=>barLoop.trackIds.includes(track.id)).map(track=>track.name).join('、')}`:'';
  const range = arrangementSectionRange();
  if (!range) {
   loopSelection = null;
@@ -47,17 +43,10 @@ function renderArrangementSectionControls(){
  const scale = arrangement.baseBpm / arrangement.bpm;
  const sections = arrangement.sections || [];
  renderSectionChips?.(sections.map(section=>({name:section.name,time:formatTime(section.start*scale,true)})),loopSelection?.index);
- const button = performanceElement('arrangementLoopBtn');
- button.disabled = !range;
- button.setAttribute('aria-pressed',String(sectionLoopEnabled));
- button.textContent = sectionLoopEnabled ? '段落循环 · 开' : '段落循环';
- const status = performanceElement('arrangementLoopRange');
- if (range) {
-  const track = sectionLoopEnabled ? selectedArrangementTrack() : null;
-  status.textContent = `${formatTime(range.start * scale,true)} – ${formatTime(range.end * scale,true)}${track ? ` · 仅试听：${track.name}` : ''}`;
- } else {
-  status.textContent = sections.length ? '请选择下方段落' : '当前编曲没有段落，可从下方载入示范曲';
- }
+ const track=range&&sectionLoopEnabled?selectedArrangementTrack():null;
+ const sectionStatus=range?`${formatTime(range.start*scale,true)} – ${formatTime(range.end*scale,true)}${track?` · 仅试听：${track.name}`:''}`:
+  sections.length?'请选择下方段落':'当前编曲没有段落，可从下方载入示范曲';
+ MeldWorkspaceUI.setLoopView({barActive:Boolean(barLoop),barStatus,sectionActive:sectionLoopEnabled,sectionAvailable:Boolean(range),sectionStatus});
 }
 function templateBackupAvailable(){
  try{return Boolean(localStorage.getItem(accountStorageKey('meld.template-backup.v1')));}
@@ -72,7 +61,7 @@ function renderTemplateShelf(){
 function updateTemplateSection(time){
  const section=[...(arrangement.sections||[])].reverse().find(section=>time>=section.start);
  const label=section?`当前段落：${section.name}`:'';
- if(performanceElement('templateNowPlaying').textContent!==label)performanceElement('templateNowPlaying').textContent=label;
+ MeldWorkspaceUI.setLoopView(previous=>previous.nowPlaying===label?previous:{nowPlaying:label});
 }
 function setupArrangementTemplates(){
  const sectionContainer=performanceElement('arrangementSections');

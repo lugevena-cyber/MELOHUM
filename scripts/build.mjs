@@ -57,7 +57,7 @@ const runtimes = await Promise.all(workspaceRuntimes.map(async ([globalName, sou
  });
  return outputFiles[0].text;
 }));
-const workspaceCode = [...runtimes,'const {pianoRoll:MeldPianoRoll,pianoRollCore:MeldPianoRollCore} = MeldWorkspaceUI;',...[...workspacePage.matchAll(workspaceScripts)]
+const workspaceCode = [...runtimes,'MeldWorkspaceUI.mountWorkspacePages();','const {pianoRoll:MeldPianoRoll,pianoRollCore:MeldPianoRollCore} = MeldWorkspaceUI;',...[...workspacePage.matchAll(workspaceScripts)]
   .map(([, path]) => readFileSync(`public/${path}`, 'utf8'))
  ]
   .join('\n;\n')

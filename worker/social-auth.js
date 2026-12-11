@@ -40,7 +40,7 @@ export async function socialAuthRoute(request,env,randomToken,sha,sessionCookie)
  const [clientId,secret]=config;
  const callback=`${origin}/api/auth/${provider}/callback`;
  if(action==='start'){
-  if(request.headers.get('Sec-Fetch-Site')==='cross-site')throw new ApiError(403,'请从 Melohum 页面发起登录');
+  if(request.headers.get('Sec-Fetch-Site')==='cross-site')throw new ApiError(403,'请从 Uh Hum 嗯哼编曲 页面发起登录');
   const state=randomToken(),verifier=randomToken();
   const requested=url.searchParams.get('page');
   const page=pages.has(requested)?requested:'arrangement';

@@ -12,8 +12,8 @@ test('compose routes only by explicit selection, never by wording or recording f
  let selected=[],sent;
  const context=vm.createContext({prompt:{value:'A小调 106 BPM Synthwave，24小节，主旋律换成合成器，鼓贝斯和弦分轨'},assistantTask:'compose',assistantComposeScope:'song',assistantTrackTargets:null,arrangementAssistant:{connected:true,images:[]},arrangement:{tracks,baseBpm:106},state:{key:{}},aiSelectedTracks:()=>selected,assistantCatalog:()=>[{id:'synth',name:'合成器'},{id:'bass',name:'贝斯'}],drumKitFromTrack:()=>false,requestArrangementAssistance:(message,intent)=>{sent=intent;},showToast:message=>{throw Error(message);}});
  vm.runInContext(engine+'\n'+taskHelpers+'\n'+submit,context);
- vm.runInContext('submitPrompt()',context);assert.equal(sent,'song');
- selected=tracks;context.prompt.value='重写选中轨道的旋律，音色不变';vm.runInContext('submitPrompt()',context);
+ vm.runInContext('assistantDrafts.compose=prompt.value; submitPrompt()',context);assert.equal(sent,'song');
+ selected=tracks;context.prompt.value='重写选中轨道的旋律，音色不变';vm.runInContext('assistantDrafts.compose=prompt.value; submitPrompt()',context);
  assert.equal(sent,'song');
  context.assistantComposeScope='track';vm.runInContext('submitPrompt()',context);
  assert.deepEqual(Array.from(sent.trackEdits,edit=>edit.targetId),['lead','bass']);
@@ -23,7 +23,7 @@ test('compose routes only by explicit selection, never by wording or recording f
  vm.runInContext('submitPrompt()',context);
  assert.equal(sent.trackEdits[0].targetId,'bass');
  context.state.currentView='lab';
- vm.runInContext('submitPrompt()',context);
+ vm.runInContext('assistantDrafts.chat=prompt.value; submitPrompt()',context);
  assert.equal(sent,'chat');
 });
 test('long track rewrites produce offset segments while tone-only edits skip note generation',()=>{
@@ -34,10 +34,10 @@ test('long track rewrites produce offset segments while tone-only edits skip not
   aiSelectedTracks:()=>[track],assistantCatalog:()=>[{id:'piano',name:'钢琴',isDrum:false},{id:'flute',name:'长笛',isDrum:false}],
   drumKitFromTrack:()=>false,requestArrangementAssistance:(_,intent)=>{sent=intent;},showToast:message=>{throw Error(message);}});
  vm.runInContext(engine+'\n'+taskHelpers+'\n'+submit,context);
- vm.runInContext('submitPrompt()',context);
+ vm.runInContext('assistantDrafts.compose=prompt.value; submitPrompt()',context);
  assert.equal(sent.trackEdits[0].details.changeNotes,false);
  assert.deepEqual(Array.from(sent.trackEdits[0].details.instruments,x=>x.id),['flute']);
- context.prompt.value='重写选中轨道的旋律，音色不变';vm.runInContext('submitPrompt()',context);
+ context.prompt.value='重写选中轨道的旋律，音色不变';vm.runInContext('assistantDrafts.compose=prompt.value; submitPrompt()',context);
  assert.deepEqual(Array.from(sent.trackEdits[0].segments,x=>[x.startBar,x.bars]),[[0,32],[64,12]]);
  track.notes=Array.from({length:144},(_,i)=>({midi:60,start:i*.2,duration:.1}));
  vm.runInContext('submitPrompt()',context);
@@ -50,10 +50,12 @@ test('long track rewrites produce offset segments while tone-only edits skip not
 
 });
 test('AI target selection survives rendering, excludes deleted tracks, and resets on project change',()=>{
- const tracks=[{id:'a',name:'鼓'},{id:'b',name:'贝斯'}],output={};
- const context=vm.createContext({assistantTrackTargets:null,arrangement:{tracks},state:{activeProjectId:'p1'},els:{arrangementTrackHeaders:{querySelectorAll:()=>[]},arrangementLanes:{querySelectorAll:()=>[]}},document:{getElementById:()=>output},renderAssistantState(){},arrangementAssistant:{busy:false,pending:{}}});
+ const tracks=[{id:'a',name:'鼓'},{id:'b',name:'贝斯'}];
+ let selected=[];
+ const context=vm.createContext({assistantTrackTargets:null,arrangement:{tracks},state:{activeProjectId:'p1'},MeldWorkspaceUI:{trackSelection:{setSelectedTracks:options=>{selected=options;}}},renderAssistantState(){},arrangementAssistant:{busy:false,pending:{}}});
  vm.runInContext(selection,context);vm.runInContext("setAiTrackSelection(['a','b'])",context);
- assert.equal(vm.runInContext('aiSelectedTracks().length',context),2);assert.match(output.textContent,/2 轨/);
+ assert.equal(vm.runInContext('aiSelectedTracks().length',context),2);
+ assert.deepEqual(Array.from(selected,track=>track.id),['a','b']);
  assert.equal(context.arrangementAssistant.pending,null);
  context.arrangement.tracks=[tracks[1]];assert.equal(vm.runInContext('aiSelectedTracks().length',context),1);
  context.state.activeProjectId='p2';assert.equal(vm.runInContext('aiSelectedTracks().length',context),0);
@@ -61,7 +63,7 @@ test('AI target selection survives rendering, excludes deleted tracks, and reset
 test('multi-track drafts apply atomically and retain untouched tracks and rests',async()=>{
  const tracks=['a','b','c'].map((id,i)=>({id,name:id,instrument:'synth',notes:[{midi:60+i,start:2,duration:.5}]}));
  const original={tracks,bpm:120,baseBpm:120,sections:[]},nodes=new Map();
- const node=id=>{if(!nodes.has(id))nodes.set(id,{value:id==='assistantMode'?'online':'',replaceChildren(){}});return nodes.get(id);};
+ const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',replaceChildren(){}});return nodes.get(id);};
  let calls=0,fail=false;
  const context=vm.createContext({AbortSignal,structuredClone,document:{getElementById:node,createElement:()=>({})},assistantChatStorageKey:()=>'u',fetch:async()=>{calls++;return fail&&calls===2?Response.json({error:'failed'},{status:500}):Response.json({song:{tracks:[{instrument:'synth',clips:[{startBar:0,bars:4,repeat:1,notes:[{midi:72,beat:4,duration:1,velocity:.8}]}]}]}});},performanceInput:{}});
  vm.runInContext(engine+'\n'+assistant,context);

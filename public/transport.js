@@ -7,7 +7,7 @@ function getArrangementTransport() {
       line: els.arrangementPlayhead,
       ruler: els.arrangementRuler,
       handle: document.getElementById('arrangementSeekHandle'),
-      time: document.getElementById('arrangementSeekTime'),
+      onView:MeldWorkspaceUI.setArrangementSurface,
       isRecording: () => performanceInput.recording,
       formatTime: position => formatTime(position, true),
       notifyRecording: () => showToast('先停止当前录制，再移动播放位置'),
@@ -28,5 +28,5 @@ function seekArrangementTo(time, resume) {
 }
 
 function setupArrangementSeeking() {
-  getArrangementTransport().start();
+  MeldWorkspaceUI.setArrangementSurface({attachTransport:()=>getArrangementTransport().start()});
 }

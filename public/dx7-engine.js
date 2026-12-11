@@ -27,7 +27,7 @@
   try{
    await context.audioWorklet.addModule(localUrl);
   }catch{
-   throw Error('DX7 音源未能在当前浏览器启动，可在系统浏览器中打开 Melohum 再试。');
+   throw Error('DX7 音源未能在当前浏览器启动，可在系统浏览器中打开 Uh Hum 嗯哼编曲 再试。');
   }finally{
    URL.revokeObjectURL(localUrl);
   }

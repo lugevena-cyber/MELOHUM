@@ -1,10 +1,11 @@
+import { WorkspacePanel } from "../workspace-location";
 import { SoundBrowser } from '../sound-browser';
 
 export function SoundsPage() {
   return (
-    <section className="view-panel sound-library" id="soundsView" aria-labelledby="soundsTitle" hidden>
+    <WorkspacePanel page="sounds" className="sound-library" aria-labelledby="soundsTitle">
       <header className="sound-library-heading">
-        <p className="eyebrow">MELOHUM / OPEN SAMPLES</p>
+        <p className="eyebrow">Uh Hum 嗯哼编曲 / OPEN SAMPLES</p>
         <h1 id="soundsTitle">开放采样库</h1>
         <p>试听和下载免费采样。每条都附原创来源与许可证。</p>
       </header>
@@ -26,8 +27,8 @@ export function SoundsPage() {
       </details>
       <details className="sound-extra sound-browser">
         <summary>Hong Kong 原曲采样</summary>
-        <div id="hongKongLibraryHost"><p id="hongKongLibraryLoading" role="status">正在载入原曲采样…</p></div>
+        <span data-audio-control="hongKongLoading" style={{display:"contents"}} /><div id="hongKongLibraryHost"></div>
       </details>
-    </section>
+    </WorkspacePanel>
   );
 }

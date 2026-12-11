@@ -370,7 +370,7 @@ html body #arrangementView #assistantSidebar .assistant-task-tabs button[aria-pr
 }
 #assistantSidebar .assistant-compose-options button { min-height:30px; }
 #assistantSelectedTrack[hidden] { display:none; }
-#assistantSidebar :is(#assistantMode,#assistantSend,#assistantApply,#assistantSingleTrack,#assistantTrackInstrumentLabel)[hidden] { display:none; }
+#assistantSidebar :is(#assistantSend,#assistantApply,#assistantSingleTrack,#assistantTrackInstrumentLabel)[hidden] { display:none; }
 #assistantTrackInstrumentLabel:not([hidden]) { display:grid; gap:5px; margin-bottom:8px; }
 .track-list-actions { display:flex; flex-wrap:wrap; gap:6px; padding:8px 10px; border-top:1px solid var(--ui-line); }
 .track-list-actions button, #deleteTracksForm :is(input,button), #assistantTrackForm :is(select,textarea,button) {

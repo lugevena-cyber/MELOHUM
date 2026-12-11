@@ -60,6 +60,15 @@ function Editor({options,close,titleId}:{options:FormOptions;close:()=>void;titl
 }
 
 function Confirm({options,close}:{options:ConfirmOptions;close:()=>void}) {
+  const [busy,setBusy]=useState(false);
+  const pending=useRef(false);
+  async function confirm() {
+    if(pending.current)return;
+    pending.current=true;
+    setBusy(true);
+    try { await options.confirm(); }
+    finally { pending.current=false;setBusy(false); }
+  }
   return <>
     <span className="delete-icon" aria-hidden="true">×</span>
     <p className="eyebrow"><span>REMOVE PROJECT</span> / PLEASE CONFIRM</p>
@@ -67,7 +76,7 @@ function Confirm({options,close}:{options:ConfirmOptions;close:()=>void}) {
     <p>{options.copy}</p>
     <div className="dialog-actions">
       <button className="outline-action" type="button" onClick={close}>保留作品</button>
-      <button className="danger-action" id="deleteConfirmBtn" type="button" onClick={()=>void options.confirm()}>确认移除</button>
+      <button className="danger-action" id="deleteConfirmBtn" type="button" disabled={busy} onClick={()=>void confirm()}>确认移除</button>
     </div>
   </>;
 }

@@ -22,7 +22,7 @@ export async function api(request,env){
  if(path==='/api/assistant/status'&&method==='GET'){const ready=await aiConfigured(env);return json({configured:ready,reason:ready?'':'尚未配置模型服务'});}
 
  if(path==='/api/transcription/status'&&method==='GET')return json({configured:transcriptionConfigured(env)});
- if(!user)throw new ApiError(401,'请先登录 Melohum 账户');
+ if(!user)throw new ApiError(401,'请先登录 Uh Hum 嗯哼编曲 账户');
  if(!['GET','HEAD'].includes(method)){
   requireSameOriginWrite(request,'不允许跨站修改数据');
  }
@@ -134,5 +134,5 @@ export default {async fetch(request,env){
   if(new URL(request.url).pathname.replace(/\/+$/, '')==='/traceability.html')return new Response('页面已移除',{status:410,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
   if(new URL(request.url).pathname.startsWith('/api/'))return await api(request,env);
   return await env.ASSETS.fetch(request);
- }catch(e){if(!(e instanceof ApiError))console.error('Melohum API failed',e.name,e.message);return json({error:e instanceof ApiError?e.message:'云端暂时不可用，请稍后重试'},e.status||503);}
+ }catch(e){if(!(e instanceof ApiError))console.error('Uh Hum 嗯哼编曲 API failed',e.name,e.message);return json({error:e instanceof ApiError?e.message:'云端暂时不可用，请稍后重试'},e.status||503);}
 }};

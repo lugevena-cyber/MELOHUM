@@ -71,18 +71,15 @@ function undoTrackLayout(redo=false){
 }
 let timelineScissors=false;
 let renderTimelineEditTools;
-let selectedTimelineClip=null;
 
 function setTimelineScissors(enabled){
  timelineScissors=enabled;
- els.arrangementLanes.classList.toggle('timeline-scissors',enabled);
+ arrangementTimeline?.setScissors(enabled);
  if(enabled)setAiTrackSelectionTool(false);
  renderTrackLayoutState();
 }
 function selectTimelineClip(clip){
- selectedTimelineClip=clip;
- els.arrangementLanes.querySelector('.timeline-region-selected')?.classList.remove('timeline-region-selected');
- clip?.classList.add('timeline-region-selected');
+ arrangementTimeline?.selectClip(clip);
  renderTrackLayoutState();
 }
 function timelineClipTarget(clip){
@@ -92,7 +89,10 @@ function timelineClipTarget(clip){
 }
 function deleteTimelineClip(){
  if(layoutLocked()||trackDrag?.active)return;
- const {track,region}=timelineClipTarget(selectedTimelineClip);
+ const selected=arrangementTimeline?.getSelectedClip();
+ if(!selected)return;
+ const track=arrangement.tracks.find(item=>item.id===selected.trackId);
+ const region=track&&timelineRegions(track)[selected.index];
  if(!region)return;
  const before=trackContentSnapshot(track);
  stopArrangementPlayback(false);
@@ -114,24 +114,20 @@ function splitTimelineClip(clip,clientX){
  commitTrackShift(track,before);
 }
 function renderTrackLayoutState(){
- if(selectedTimelineClip&&!selectedTimelineClip.isConnected){
-  selectedTimelineClip=null;
- }
  trackLayoutHistory.useProject(state.activeProjectId);
- renderTimelineEditTools?.({
-  scissors:timelineScissors,canDelete:Boolean(selectedTimelineClip),
+ renderTimelineEditTools?.render({
+  scissors:timelineScissors,canDelete:Boolean(arrangementTimeline?.getSelectedClip()),
   canUndo:trackLayoutHistory.canUndo&&!layoutLocked(),canRedo:trackLayoutHistory.canRedo&&!layoutLocked(),
  });
- const status=document.getElementById('trackLayoutStatus');
- if(status)status.textContent='拖动片段移动，拖两侧裁剪 · 剪刀点击或双击切开 · Delete 删除选中片段';
 }
 function setupTrackLayout(){
- renderTimelineEditTools=MeldWorkspaceUI.timelineEditTools.mountTimelineEditTools(document.getElementById('timelineEditActions'),{
+ renderTimelineEditTools=MeldWorkspaceUI.timelineEditTools.mountTimelineEditTools(
+  document.getElementById('timelineEditActions'),document.getElementById('trackLayoutStatusHost'),{
   scissors:()=>setTimelineScissors(!timelineScissors),remove:deleteTimelineClip,undo:undoTrackLayout,
  });
  renderTrackLayoutState();
  setupAiTrackSelection();
- const regionMenu=document.getElementById('trackRegionMenu');
+ const regionMenu=document.getElementById('trackRegionMenuHost');
  let menuTarget=null;
  function menu(event){
   const clip=event.target.closest('[data-timeline-region]');
@@ -142,17 +138,9 @@ function setupTrackLayout(){
   event.preventDefault();
   selectArrangementTrack(track.id,{restartLoop:false});
   menuTarget={track,region};
-  openRepeatForm();
-  const loopCount=document.getElementById('trackRegionRepeatCount');
-  regionMenu.showPopover();
-  const {width,height}=regionMenu.getBoundingClientRect();
-  regionMenu.style.left=`${Math.max(4,Math.min(event.clientX,window.innerWidth-width-4))}px`;
-  regionMenu.style.top=`${Math.max(4,Math.min(event.clientY,window.innerHeight-height-4))}px`;
-  loopCount.focus({preventScroll:true});
-  loopCount.select();
+  openRepeatForm(event.clientX,event.clientY,clip.querySelector("button")||clip);
  }
  const openRepeatForm=MeldWorkspaceUI.timelineEditTools.mountRepeatMenu(regionMenu,count=>{
-  regionMenu.hidePopover();
   if(!menuTarget||layoutLocked())return;
   const {track,region}=menuTarget;
   if(!arrangement.tracks.includes(track))return;
@@ -197,7 +185,7 @@ function setupTrackLayout(){
   if(!timelineScissors&&!event.target.closest('button'))splitTimelineClip(event.target.closest('[data-timeline-region]'),event.clientX);
  }
  trackTimelineActions={menu,click,doubleClick,selectRow(id,restartLoop){
-  if(trackDrag?.suppressClick||state.currentView!=='arrangement'||document.body.classList.contains('editing-track-detail'))return;
+  if(trackDrag?.suppressClick||state.currentView!=='arrangement'||window.MeldArrangementRoll?.isDetailOpen())return;
   selectArrangementTrack(id,{restartLoop});
  },sort(id,delta){
   if(layoutLocked()||trackDrag?.active)return;
@@ -206,14 +194,17 @@ function setupTrackLayout(){
   reorderArrangementTrack(id,index+delta);
   [...els.arrangementTrackHeaders.querySelectorAll('[data-track-drag]')].find(button=>button.dataset.trackDrag===id)?.focus();
  }};
- document.addEventListener('keydown',event=>{
-  if(state.currentView!=='arrangement'||!selectedTimelineClip?.isConnected||document.body.classList.contains('editing-track-detail')||
-    event.target.closest('input,textarea,select,[contenteditable],dialog,#assistantSidebar,.editable-piano-roll'))return;
-  if(event.key==='Delete'){event.preventDefault();deleteTimelineClip();}
+ function keyCommand(event){
+  if(state.currentView!=='arrangement'||window.MeldArrangementRoll?.isDetailOpen())return;
+  const target=event.target;
+  if(!(target instanceof Element)||target.closest('input,textarea,select,[contenteditable]'))return;
+  if(event.key==='Escape')setAiTrackSelection([]);
+  if(event.defaultPrevented||target.closest('dialog,#assistantSidebar,.editable-piano-roll'))return;
+  if(event.key==='Delete'&&arrangementTimeline?.getSelectedClip()){event.preventDefault();deleteTimelineClip();}
   if(event.key==='Escape')selectTimelineClip(null);
- });
+ }
  trackDrag=MeldWorkspaceUI.mountTrackDrag({
-  headers:els.arrangementTrackHeaders,lanes:els.arrangementLanes,status:document.getElementById('trackLayoutStatus'),
+  headers:els.arrangementTrackHeaders,lanes:els.arrangementLanes,setStatus:renderTimelineEditTools.updateStatus,
   snap:document.getElementById('arrangementMoveSnap'),
   context:()=>({tracks:arrangement.tracks,duration:arrangement.duration,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm,
    playing:Boolean(arrangement.isPlaying||arrangement.loadingAudio),position:arrangement.playhead,scissors:timelineScissors}),
@@ -224,12 +215,13 @@ function setupTrackLayout(){
   resume:position=>{if(state.currentView==='arrangement')void playArrangement(position);},
   commit:(track,before,next)=>{Object.assign(track,next);commitTrackShift(track,before);},
   reorder:reorderArrangementTrack,refresh:renderTrackLayoutState,
+  preview:next=>arrangementTimeline?.setDragPreview(next),
  });
- document.addEventListener('click',event=>{
-  if(trackDrag?.suppressClick||state.currentView!=='arrangement'||document.body.classList.contains('editing-track-detail'))return;
+ function outsideClick(event){
+  if(trackDrag?.suppressClick||state.currentView!=='arrangement'||window.MeldArrangementRoll?.isDetailOpen())return;
   const path=event.composedPath();
   const row=path.find(node=>node.matches?.('.arrange-track-header[data-track-id], .arrange-lane[data-track-id]'));
-  if(!row&&!path.some(node=>node.matches?.('.timeline-topline,.timeline-utility-panels,.track-list-actions,.arrangement-editor,#trackRegionMenu'))){
+  if(!row&&!path.some(node=>node.matches?.('.timeline-topline,.timeline-utility-panels,.track-list-actions,.arrangement-editor,#trackRegionMenu,#trackChannelPanel'))){
    const marked=aiSelectedTracks(), focused=selectedArrangementTrack();
    if(event.target.closest('#arrangementBarLoopForm')){
     const ids=marked.length?marked.map(track=>track.id):focused?[focused.id]:[];
@@ -244,7 +236,8 @@ function setupTrackLayout(){
    syncAiTrackSelection();
    renderAssistantState();
   }
- },true);
+ }
+ MeldWorkspaceUI.setArrangementSurface({events:{key:keyCommand,outside:outsideClick}});
 }
 
 function renameArrangementTrack(id) {

@@ -1,6 +1,7 @@
-import { mountRollView } from './piano-roll-view';
-import {clamp,key,inScale,snapPitch,label,moveNote,isMidi,harmonyData,renderHarmonyReference} from './piano-roll-core';
+import { mountRollView,spans } from './piano-roll-view';
+import {clamp,key,inScale,snapPitch,label,moveNote,isMidi,harmonyData} from './piano-roll-core';
 import {copyRollNotes, createPianoRollHistory, replaceRollNotes} from './piano-roll-history';
+import type {RollField} from './piano-roll-view';
 import type {KeyInput, NoteGeometry, PianoRollNote} from './piano-roll-core';
 
 type Range = { from: number; duration: number };
@@ -47,31 +48,28 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
  let geometry: Geometry;
  let viewportWindow: string | null = null;
  let tool: Tool = 'move';
+ let gridEnabled=false;
  let playhead=NaN;
  const directTonic=Boolean(opts.directTonic);
  host.classList.add('editable-piano-roll');
- const view=mountRollView(host,directTonic,next=>{tool=next;},{
+ const view=mountRollView(host,directTonic,next=>{tool=next;render();},{
   pointerDown,pointerMove,pointerEnd,doubleClick,keyDown,
   edit:editInspector,changeKey,remove,undo,fit:fitScale,from:changeWindowStart,
-  span:changeWindowSpan,jump:jumpWindow,
+  span:changeWindowSpan,jump:jumpWindow,grid:checked=>{gridEnabled=checked;render();},
  });
  function find<T extends Element = HTMLElement>(selector: string) {
   const result = host.querySelector<T>(selector);
   if (!result) throw new Error('Missing piano-roll control: ' + selector);
   return result;
  }
- const svg=find<SVGSVGElement>('svg'),status=find('.roll-status'),scroller=find('.roll-grid');
- const tonic=find<HTMLSelectElement>('[data-roll-tonic]'),mode=find<HTMLSelectElement>('[data-roll-mode]');
- const grid=find<HTMLInputElement>('[data-roll-grid]'),from=find<HTMLInputElement>('[data-roll-from]');
- const pitch=find<HTMLSelectElement>('[data-roll-pitch]'),slide=find<HTMLSelectElement>('[data-roll-slide]');
- const startField=find<HTMLInputElement>('[data-roll-start]'),durationField=find<HTMLInputElement>('[data-roll-duration]');
+ const svg=find<SVGSVGElement>('svg'),scroller=find('.roll-grid'),ruler=find('.roll-ruler');
  const allPitches=Array.from({length:128},(_,i)=>127-i);
  const clipId='roll-grid-'+(++rollCount);
  const snapshot=()=>copyRollNotes(model);
  function locked(){return Boolean(opts.locked?.());}
  function changed(before: PianoRollNote[]){if(history.record(before,model))opts.onChange?.();}
  function windowRange(){return opts.getWindow?.()||{from:windowStart,duration:windowLength};}
- function render(){
+ function render(message?:string){
   if(!drag&&model!==opts.getNotes()){model=opts.getNotes();history.clear();selected=-1;}
   const r=drag?.range||windowRange(),scale=key(opts.getKey?.()),lanes=opts.lanes,shown=model.map((n,i)=>({n,i})).filter(({n})=>n.start<r.from+r.duration&&n.start+n.duration>r.from&&(!opts.filter||opts.filter(n)));
   const widthPx=Math.max(220,scroller.clientWidth||340),rowHeight=opts.lanes?44:24;
@@ -81,44 +79,23 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   const height=(rows.length-1)*rowHeight,x=(t: number)=>left+(t-r.from)/r.duration*width,y=(n: number)=>top+(lanes?rows.indexOf(n):high-n)*rowHeight;
   geometry={low,high,width,height,duration:r.duration,w,h,left,top,x,y};
   const note=model[selected];
-  view.render({
-   clipId,from:r.from,duration:r.duration,rows,rowHeight,drumRows:Boolean(lanes),
-   audition:Boolean(opts.auditionPitch),scale,laneNames:opts.laneNames,left,width,w,h,x,y,notes:shown,selected,
-  },!drag&&note?{
-   pitches:rows.map(midi=>({midi,name:opts.laneNames?.[midi]||label(midi)})),
-   selectedMidi:note.midi,drumRows:Boolean(lanes),
-  }:undefined);
-  find('[data-roll-title]').textContent=opts.title||'音符编辑';
-  for(const el of [tonic,mode])el.closest('label')!.hidden=Boolean(lanes);
-  tonic.value=String(scale.tonic);mode.value=scale.mode;
-  if(!directTonic)renderHarmonyReference(find('[data-roll-harmony]'),lanes?{mode:'chromatic'}:scale);
-  const fit=find<HTMLButtonElement>('[data-roll-fit-scale]');
-  fit.hidden=Boolean(lanes);fit.disabled=locked()||!model.length||scale.mode==='chromatic';
-  find('.roll-window').hidden=Boolean(opts.getWindow);if(document.activeElement!==from)from.value=String(windowStart);
-  const ruler=find('.roll-ruler');
-  ruler.style.paddingLeft=left+'px';
-  ruler.style.paddingRight=(ruler.clientWidth-w+12)+'px';
-  setPlayhead(playhead);
+  const status=message??(note?(opts.laneNames?.[note.midi]||label(note.midi))+" · "+note.start.toFixed(3)+" 秒 · 时长 "+note.duration.toFixed(3)+" 秒":
+    shown.length+" 个可见音符 · 拖动音符移动，选中后拖右端改时长。浏览模式可滑动音高网格。");
+  view.render({title:opts.title||"音符编辑",tool,locked:locked(),grid:gridEnabled,status,
+   canUndo:history.canUndo,canRedo:history.canRedo,canFit:Boolean(model.length)&&scale.mode!=="chromatic",
+   windowStart,windowLength,externalWindow:Boolean(opts.getWindow),right:ruler.clientWidth-w+12,
+   inspector:note?{pitches:rows.map(midi=>({midi,name:opts.laneNames?.[midi]||label(midi)})),
+     selectedMidi:note.midi,start:Number(note.start.toFixed(3)),duration:Number(note.duration.toFixed(3)),
+     slide:note.slideMidi===note.midi?"":String(note.slideMidi??""),hideSlide:Boolean(lanes||opts.disableSlide)}:undefined,
+  },{clipId,from:r.from,duration:r.duration,rows,rowHeight,drumRows:Boolean(lanes),
+   audition:Boolean(opts.auditionPitch),scale,laneNames:opts.laneNames,left,width,w,h,x,y,notes:shown,selected});
+  view.setPlayhead(playhead);
   const signature=owner+':'+r.from+':'+r.duration;
   if(!drag&&signature!==viewportWindow&&scroller.clientHeight){
    viewportWindow=signature;
    const pitches=shown.map(({n})=>n.midi).sort((a,b)=>a-b),center=model[selected]?.midi??pitches[Math.floor(pitches.length/2)]??60;
    scroller.scrollTop=lanes?0:Math.max(0,y(center)-scroller.clientHeight/2);
   }
-  if(!drag){
-   status.textContent=note?`${lanes?(opts.laneNames?.[note.midi]||label(note.midi)):label(note.midi)} · ${note.start.toFixed(3)} 秒 · 时长 ${note.duration.toFixed(3)} 秒`:`${shown.length} 个可见音符 · 拖动音符移动，选中后拖右端改时长。浏览模式可滑动音高网格。`;
-   find('.roll-inspector').hidden=!note;
-   if(note){
-    pitch.value=String(note.midi);
-    if(document.activeElement!==startField)startField.value=String(Number(note.start.toFixed(3)));
-    if(document.activeElement!==durationField)durationField.value=String(Number(note.duration.toFixed(3)));
-    find('[data-roll-slide-label]').hidden=Boolean(lanes||opts.disableSlide);
-    if(!lanes)slide.value=note.slideMidi===note.midi?'':String(note.slideMidi??'');
-   }
-  }
-  find<HTMLButtonElement>('[data-roll-delete]').disabled=selected<0||locked();find<HTMLButtonElement>('[data-roll-undo]').disabled=!history.canUndo||locked();find<HTMLButtonElement>('[data-roll-redo]').disabled=!history.canRedo||locked();for(const el of host.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input,select,[data-roll-tool]'))el.disabled=locked();
-  tonic.disabled=locked()||Boolean(lanes)||scale.mode==='chromatic';
-  mode.disabled=locked()||Boolean(lanes);
  }
  function point(event: MouseEvent){const rect=svg.getBoundingClientRect();return {x:(event.clientX-rect.left)/rect.width*geometry.w,y:(event.clientY-rect.top)/rect.height*geometry.h};}
  function finish(cancel=false){if(!drag)return;const d=drag;drag=null;try{if(svg.hasPointerCapture(d.pointer))svg.releasePointerCapture(d.pointer);}catch{}if(cancel)replaceRollNotes(d.ref,d.before);else changed(d.before);render();}
@@ -132,24 +109,24 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   if(!target){if(tool==='draw'&&point(e).x>=geometry.left)add(e);return;}
   const index=Number(target.dataset.rollIndex);selected=index;opts.onBegin?.();const p=point(e);drag={index,ref:model,original:{...model[index]},before:snapshot(),pointer:e.pointerId,start:p,range:{...windowRange()},geometry:{...geometry},pitchMoved:false,resize:Boolean(e.target.closest('[data-roll-resize]')),moved:false};svg.setPointerCapture(e.pointerId);svg.focus({preventScroll:true});e.preventDefault();render();
  }
- function pointerMove(e:PointerEvent){if(!drag||e.pointerId!==drag.pointer)return;if(locked()){finish(true);return;}const p=point(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;drag.pitchMoved ||= Math.abs(dy)>.01;const next=moveNote(drag.original,dx,opts.lanes?0:dy,drag.geometry,opts.getKey?.(),{resize:drag.resize,maxTime:opts.maxTime||7200,grid:grid.checked?60/(opts.getBpm?.()||84)/4:0,lanes:opts.lanes,pitchMoved:drag.pitchMoved});if(opts.lanes&&!drag.resize){const ordered=[...opts.lanes].sort((a,b)=>b-a);next.midi=ordered[clamp(ordered.indexOf(drag.original.midi)+Math.round(dy/44),0,ordered.length-1)];if(next.midi!==drag.original.midi)next.manualEdited=true;}Object.assign(model[drag.index],next);status.textContent=`落音 ${opts.lanes?(opts.laneNames?.[next.midi]||label(next.midi)):label(next.midi)} · ${next.start.toFixed(3)} 秒`;render();}
+ function pointerMove(e:PointerEvent){if(!drag||e.pointerId!==drag.pointer)return;if(locked()){finish(true);return;}const p=point(e),dx=p.x-drag.start.x,dy=p.y-drag.start.y;if(!drag.moved&&Math.hypot(dx,dy)<4)return;drag.moved=true;drag.pitchMoved ||= Math.abs(dy)>.01;const next=moveNote(drag.original,dx,opts.lanes?0:dy,drag.geometry,opts.getKey?.(),{resize:drag.resize,maxTime:opts.maxTime||7200,grid:gridEnabled?60/(opts.getBpm?.()||84)/4:0,lanes:opts.lanes,pitchMoved:drag.pitchMoved});if(opts.lanes&&!drag.resize){const ordered=[...opts.lanes].sort((a,b)=>b-a);next.midi=ordered[clamp(ordered.indexOf(drag.original.midi)+Math.round(dy/44),0,ordered.length-1)];if(next.midi!==drag.original.midi)next.manualEdited=true;}Object.assign(model[drag.index],next);render(`落音 ${opts.lanes?(opts.laneNames?.[next.midi]||label(next.midi)):label(next.midi)} · ${next.start.toFixed(3)} 秒`);}
  function pointerEnd(e:PointerEvent,cancel:boolean){if(drag&&drag.pointer===e.pointerId)finish(cancel);}
  const blur=()=>finish(true);window.addEventListener('blur',blur);
- function add(event?: MouseEvent){if(locked())return;opts.onBegin?.();const before=snapshot(),r=windowRange(),p=event?point(event):null,start=p?r.from+(p.x-geometry.left)/geometry.width*r.duration:r.from,midi=p?(opts.lanes?[...opts.lanes].sort((a,b)=>b-a)[clamp(Math.round((p.y-geometry.top)/44),0,opts.lanes.length-1)]:geometry.high-(p.y-geometry.top)/24):(opts.defaultMidi??60);const n: PianoRollNote={midi:opts.lanes?opts.lanes.reduce((b,v)=>Math.abs(v-midi)<Math.abs(b-midi)?v:b):snapPitch(midi,opts.getKey?.()),start:clamp(start,0,opts.maxTime||7200),duration:Math.min(.5,60/(opts.getBpm?.()||84)),confidence:1,manualEdited:true};if(grid.checked){const step=60/(opts.getBpm?.()||84)/4;n.start=Math.round(n.start/step)*step;}if(opts.lanes){n.category=drumCategories[n.midi];n.name=opts.laneNames?.[n.midi]||label(n.midi);}n.start=Math.min(n.start,Math.max(0,(opts.maxTime||7200)-n.duration));model.push(n);selected=model.length-1;changed(before);render();}
+ function add(event?: MouseEvent){if(locked())return;opts.onBegin?.();const before=snapshot(),r=windowRange(),p=event?point(event):null,start=p?r.from+(p.x-geometry.left)/geometry.width*r.duration:r.from,midi=p?(opts.lanes?[...opts.lanes].sort((a,b)=>b-a)[clamp(Math.round((p.y-geometry.top)/44),0,opts.lanes.length-1)]:geometry.high-(p.y-geometry.top)/24):(opts.defaultMidi??60);const n: PianoRollNote={midi:opts.lanes?opts.lanes.reduce((b,v)=>Math.abs(v-midi)<Math.abs(b-midi)?v:b):snapPitch(midi,opts.getKey?.()),start:clamp(start,0,opts.maxTime||7200),duration:Math.min(.5,60/(opts.getBpm?.()||84)),confidence:1,manualEdited:true};if(gridEnabled){const step=60/(opts.getBpm?.()||84)/4;n.start=Math.round(n.start/step)*step;}if(opts.lanes){n.category=drumCategories[n.midi];n.name=opts.laneNames?.[n.midi]||label(n.midi);}n.start=Math.min(n.start,Math.max(0,(opts.maxTime||7200)-n.duration));model.push(n);selected=model.length-1;changed(before);render();}
  function doubleClick(e:MouseEvent){if(tool==='move'&&point(e).x>=geometry.left&&e.target instanceof Element&&!e.target.closest('[data-roll-index]'))add(e);}
- function editInspector(field:HTMLInputElement|HTMLSelectElement){
+ function editInspector(field:RollField,value:string){
   const note=model[selected];if(locked()||!note)return;
   const before=snapshot(),limit=opts.maxTime||7200;
   opts.onBegin?.();
-  if(field===pitch){note.originalMidi??=note.midi;note.midi=Number(field.value);}
-  if(field===slide){if(field.value==='')delete note.slideMidi;else note.slideMidi=Number(field.value);}
-  if(field===startField&&field.value!=='')note.start=clamp(Number(field.value),0,limit-note.duration);
-  if(field===durationField&&field.value!=='')note.duration=clamp(Number(field.value),.01,Math.max(.01,limit-note.start));
+  if(field==="pitch"){note.originalMidi??=note.midi;note.midi=Number(value);}
+  if(field==="slide"){if(value==='')delete note.slideMidi;else note.slideMidi=Number(value);}
+  if(field==="start"&&value!=='')note.start=clamp(Number(value),0,limit-note.duration);
+  if(field==="duration"&&value!=='')note.duration=clamp(Number(value),.01,Math.max(.01,limit-note.start));
   note.manualEdited=true;changed(before);render();
  }
  function remove(){if(locked()||selected<0)return;opts.onBegin?.();const before=snapshot();model.splice(selected,1);selected=Math.min(selected,model.length-1);changed(before);render();}
  function undo(forward=false){if(locked()||drag)return;const before=history.step(forward,model);if(!before)return;opts.onBegin?.();replaceRollNotes(model,before);selected=Math.min(selected,model.length-1);opts.onChange?.();render();}
- function changeKey(){opts.setKey?.(key({tonic:tonic.value,mode:mode.value}));render();}
+ function changeKey(tonic:string,mode:string){if(locked())return;opts.setKey?.(key({tonic,mode}));render();}
  function fitScale(){
   if(locked()||opts.lanes)return;
   const before=snapshot(),scale=opts.getKey?.();
@@ -163,13 +140,12 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
    note.manualEdited=true;
    count++;
   }
-  if(count){opts.onBegin?.();changed(before);render();}
-  status.textContent=count?`已调整 ${count} 个音符，可撤销。`:'本轨音符已在所选音阶中。';
+  if(count){opts.onBegin?.();changed(before);}
+  render(count?`已调整 ${count} 个音符，可撤销。`:'本轨音符已在所选音阶中。');
  }
- function changeWindowStart(){windowStart=clamp(Number(from.value)||0,0,7200);render();}
- const spanControl=find<HTMLSelectElement>('[data-roll-span]');
- function changeWindowSpan(){
-  const span=Number(spanControl.value),note=model[selected];
+ function changeWindowStart(value:string){windowStart=clamp(Number(value)||0,0,7200);render();}
+ function changeWindowSpan(value:string){
+  const span=Number(value),note=model[selected];
   if(note&&note.start<windowStart+windowLength&&note.start+note.duration>windowStart)windowStart=Math.max(0,note.start-span*.25);
   windowLength=span;
   render();
@@ -179,23 +155,18 @@ export function mount(host: HTMLElement,initial: PianoRollOptions){
   render();
  }
  function keyDown(e:KeyboardEvent){if(locked())return;if(e.key==='Escape'){finish(true);return;}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey);return;}if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();remove();return;}if(selected<0||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const before=snapshot(),n=model[selected];opts.onBegin?.();if(e.key==='ArrowLeft'||e.key==='ArrowRight')n.start=clamp(n.start+(e.key==='ArrowRight'?1:-1)*.01,0,Math.max(0,(opts.maxTime||7200)-n.duration));else{const d=e.key==='ArrowUp'?1:-1;if(opts.lanes){const sorted=[...opts.lanes].sort((a,b)=>a-b);n.midi=sorted[clamp(sorted.indexOf(n.midi)+d,0,sorted.length-1)];}else{let next=n.midi+d;while(next>0&&next<127&&!inScale(next,opts.getKey?.()))next+=d;n.midi=snapPitch(next,opts.getKey?.(),d);}}n.manualEdited=true;changed(before);render();}
- function setPlayhead(time: number){
-  playhead=time;const line=svg.querySelector('[data-roll-cursor]'),r=windowRange();
-  if(line){line.setAttribute('visibility',time>=r.from&&time<=r.from+r.duration?'visible':'hidden');if(Number.isFinite(time))line.setAttribute('transform',`translate(${geometry.x(time)-geometry.left} 0)`);}
- }
+ function setPlayhead(time:number){playhead=time;view.setPlayhead(time);}
  const resize=new ResizeObserver(()=>{if(!drag&&scroller.clientWidth&&geometry?.w!==Math.max(220,scroller.clientWidth))render();});
  resize.observe(scroller);
  function highlightMidi(midi: number,on: boolean){
-  const row=svg.querySelector(`[data-roll-key="${midi}"],[data-roll-pitch-label="${midi}"]`);
-  if(!row)return;
-  row.classList.toggle('midi-playing',on);
+  view.highlight(midi,on);
   const top=geometry.y(midi);
   if(on&&(top<scroller.scrollTop+12||top>scroller.scrollTop+scroller.clientHeight-12))scroller.scrollTop=Math.max(0,top-scroller.clientHeight/2);
  }
  render();return {render,update(next: PianoRollOptions){if(drag)finish(true);if(next.owner!==owner||next.getNotes()!==model){owner=next.owner;model=next.getNotes();selected=-1;history.clear();windowStart=model.length?Math.max(0,Math.floor(Math.min(...model.map(n=>n.start)))):0;viewportWindow=null;}opts=next;render();},setPlayhead,highlightMidi,visibleStart:()=>windowRange().from,focusNotes(){viewportWindow=null;render();},editFrom(start: number,duration: number){
   windowStart=start;
-  windowLength=[...spanControl.options].map(option=>Number(option.value)).find(span=>span>=duration)||4;
-  find('[data-roll-tool="draw"]').click();
+  windowLength=spans.find(span=>span>=duration)||64;
+  tool="draw";
   render();
  },destroy(){finish(true);resize.disconnect();window.removeEventListener('blur',blur);view.destroy();}};
 

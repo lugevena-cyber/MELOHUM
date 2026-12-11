@@ -15,16 +15,28 @@ function scheduleTrackChannelSave(){window.clearTimeout(trackChannelUI.timer);tr
 function channelDisplay(key,value){if(key==='pan')return Math.abs(value)<.01?'中央':`${value<0?'左':'右'} ${Math.round(Math.abs(value)*100)}`;if(key==='reverbWet')return `${Math.round(value)}%`;if(key.endsWith('Hz')||key==='highpass')return value>=1000?`${(value/1000).toFixed(2)} kHz`:`${Math.round(value)} Hz`;if(key==='ratio')return `${value.toFixed(1)}:1`;if(key==='filterQ'||key==='midQ')return value.toFixed(2);if(key==='reverbSeconds')return `${value.toFixed(1)} s`;return `${value.toFixed(value%1?1:0)}${['attack','release'].includes(key)?' ms':' dB'}`;}
 function renderTrackChannelStrip(){
  const panel=document.getElementById('trackChannelPanel');if(!panel||!trackChannelUI.ready)return;
- const track=trackChannelTrack(),select=document.getElementById('trackChannelSelect');select.innerHTML=arrangement.tracks.map((t,i)=>`<option value="${escapeHtml(t.id)}">${i+1} · ${escapeHtml(t.name)}</option>`).join('');select.value=track?.id||'';
- document.getElementById('trackChannelName').textContent=track?`${track.name} · ${track.sourceStem&&!track.notes.length?'分离音频':track.instrumentName||getInstrumentDefinition(track.instrument).name}`:'选择一条音轨';
+ const track=trackChannelTrack();
+ const options=arrangement.tracks.map((item,index)=>({value:item.id,label:(index+1)+' · '+item.name}));
  const locked=!track||Boolean(performanceInput.preparing),fx=MeldChannelCore.normalize(track?.channelFx);
- for(const key of ['bypass','compressor']){const el=document.getElementById('channel-'+key);el.checked=fx[key];el.disabled=locked;}
- const filter=document.getElementById('channel-filterType');filter.value=fx.filterType;filter.disabled=locked;
- for(const group of CHANNEL_GROUPS)for(const[key]of group[1]){const value=key==='reverbWet'?Math.round((track?.effects?.reverbWet||0)*100):key==='reverbSeconds'?(track?.effects?.reverbSeconds||1.2):fx[key];const range=document.querySelector(`[data-channel-range="${key}"]`),number=document.querySelector(`[data-channel-number="${key}"]`);if(document.activeElement!==range)range.value=channelSliderValue(key,value);if(document.activeElement!==number)number.value=Number(value.toFixed(3));range.disabled=number.disabled=locked;document.querySelector(`[data-channel-value="${key}"]`).textContent=channelDisplay(key,value);}
- document.getElementById('trackChannelReset').disabled=locked;document.getElementById('trackChannelPosition').disabled=locked||!MeldMaterialCore.hasContent(track);document.getElementById('trackChannelPosition').value=track?(1+trackContentStart(track)*arrangement.baseBpm/60).toFixed(2):'1';
+ const values={};
+ for(const [,fields] of CHANNEL_GROUPS)for(const [key] of fields){
+  const value=key==='reverbWet'?Math.round((track?.effects?.reverbWet||0)*100):
+   key==='reverbSeconds'?(track?.effects?.reverbSeconds||1.2):fx[key];
+  values[key]={number:Number(value.toFixed(3)),slider:channelSliderValue(key,value),label:channelDisplay(key,value)};
+ }
+ MeldWorkspaceUI.setChannelView({
+  trackId:track?.id||'',options,locked,canMove:!locked&&MeldMaterialCore.hasContent(track),
+  name:track?`${track.name} · ${track.sourceStem&&!track.notes.length?'分离音频':track.instrumentName||getInstrumentDefinition(track.instrument).name}`:'选择一条音轨',
+  position:track?(1+trackContentStart(track)*arrangement.baseBpm/60).toFixed(2):'1',
+  bypass:fx.bypass,compressor:fx.compressor,filterType:fx.filterType,values,
+ });
  updateTrackChannelMeter();
 }
-function updateTrackChannelMeter(){const out=document.getElementById('trackChannelReduction');if(!out)return;const track=trackChannelTrack(),bus=track?arrangementChannels.get(track.id):null;out.textContent=bus&&track.channelFx?.compressor&&!track.channelFx?.bypass?`压缩衰减 ${Math.abs(Number(bus.nodes.compressor.reduction)||0).toFixed(1)} dB`:'压缩衰减 0.0 dB';}
+function updateTrackChannelMeter(){
+ const track=trackChannelTrack(),bus=track?arrangementChannels.get(track.id):null;
+ const reduction=bus&&track.channelFx?.compressor&&!track.channelFx?.bypass?Math.abs(Number(bus.nodes.compressor.reduction)||0):0;
+ MeldWorkspaceUI.setChannelReduction(Math.round(reduction*10)/10);
+}
 function changeTrackChannelField(key,value,final=false){
  const track=trackChannelTrack();if(!track||performanceInput.preparing)return;
  if(key==='filterType'||key==='compressor'||key==='bypass'){track.channelFx=MeldChannelCore.normalize({...track.channelFx,[key]:value});}
@@ -36,10 +48,6 @@ function setupTrackChannelStrip(){
  const details=document.getElementById('trackChannelDetails');
  const body=container.closest('.track-channel-body');
  setupChannelVisuals(body,details);
- const portrait=window.matchMedia('(max-width: 620px) and (orientation: portrait)');
- const syncDisclosure=()=>{details.open=!portrait.matches;};
- syncDisclosure();
- portrait.addEventListener('change',syncDisclosure);
  MeldWorkspaceUI.controls.renderChannelFields(container,CHANNEL_GROUPS.map(([title,fields,section])=>({
   title,section,fields:fields.map(([key,label,unit,step])=>{
    const [min,max]=channelRange(key);
@@ -125,8 +133,7 @@ function selectTrackChannel(id){
  selectArrangementTrack(id);
 }
 function setTrackChannelSection(section){
- const body=document.querySelector('.track-channel-body');
- body.dataset.channelSection=section;
+ MeldWorkspaceUI.setChannelDisclosure({section});
  scheduleChannelVisuals();
 }
 function resetTrackChannel(){

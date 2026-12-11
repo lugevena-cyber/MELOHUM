@@ -17,17 +17,17 @@
   upload:uploadForSeparation,load:()=>void load(),refresh:()=>void refresh(),restore:restorePriorArrangement,
  });
  const host=document.getElementById('hongKongSessionHost');host.append(panel);
- const el=id=>document.getElementById(id),status=message=>{el('stemSessionStatus').textContent=message;},backupKey=()=>accountStorageKey('meld.stems-backup.v1');let manifest=null,busy=false;
+ const show=MeldWorkspaceUI.setSourceFeedback, el=id=>document.getElementById(id), status=message=>show({stemStatus:message}),backupKey=()=>accountStorageKey('meld.stems-backup.v1');let manifest=null,busy=false;
  async function refresh(){
-  el('stemSessionRefresh').hidden=true;
-  try{const response=await fetch('studies/hong-kong/stems/manifest.json',{cache:'no-store'});if(!response.ok){const progress=await fetch('studies/hong-kong/stems/status.json',{cache:'no-store'}).then(r=>r.ok?r.json():null);el('stemSessionRefresh').hidden=false;status(progress?.stage?`本机进度：${progress.stage}${progress.bytes&&progress.total?' · '+Math.round(progress.bytes/progress.total*100)+'%':''}`:'分轨尚未完成');return;}
-   manifest=validateManifest(await response.json());status(`六条原曲声部已就绪 · ${Math.floor(manifest.duration/60)}:${String(Math.floor(manifest.duration%60)).padStart(2,'0')} · 同步起点 · 可逐轨独奏、静音、调效果`);el('stemSessionLoad').disabled=false;
-  }catch(error){el('stemSessionRefresh').hidden=false;status('分轨未就绪：'+error.message);}
+  show({stemRetry:false});
+  try{const response=await fetch('studies/hong-kong/stems/manifest.json',{cache:'no-store'});if(!response.ok){const progress=await fetch('studies/hong-kong/stems/status.json',{cache:'no-store'}).then(r=>r.ok?r.json():null);show({stemRetry:true});status(progress?.stage?`本机进度：${progress.stage}${progress.bytes&&progress.total?' · '+Math.round(progress.bytes/progress.total*100)+'%':''}`:'分轨尚未完成');return;}
+   manifest=validateManifest(await response.json());status(`六条原曲声部已就绪 · ${Math.floor(manifest.duration/60)}:${String(Math.floor(manifest.duration%60)).padStart(2,'0')} · 同步起点 · 可逐轨独奏、静音、调效果`);show({stemReady:true});
+  }catch(error){show({stemRetry:true});status('分轨未就绪：'+error.message);}
  }
  async function load(options={}){
   if(options.automatic&&!shouldAutoImport(arrangement.tracks)){switchView('arrangement');status('已保留现有编曲、原声音轨和音色调整；需要重新载入时可点击“载入六条原声音轨”，载入前会备份。');return;}
   if(busy||!manifest)return;if(performanceInput.recording||performanceInput.preparing||state.isRecording){showToast('先停止录音，再载入分轨');return;}
-  busy=true;el('stemSessionLoad').disabled=true;const before=arrangementTemplateSnapshot(),signature=MeldArrangementAI.fingerprint(before),owner=cloudSession?.user?.id||'guest',pending=[];
+  busy=true;show({stemBusy:true});const before=arrangementTemplateSnapshot(),signature=MeldArrangementAI.fingerprint(before),owner=cloudSession?.user?.id||'guest',pending=[];
   try{
    const expected=new Set(manifest.stems.map(s=>'hk6s:'+s.sha256.slice(0,28)));
    const present=new Set(arrangement.tracks.flatMap(t=>(t.audioClips||[]).map(c=>c.audioAssetId)));
@@ -41,11 +41,11 @@
    }
    if((cloudSession?.user?.id||'guest')!==owner||MeldArrangementAI.fingerprint(arrangementTemplateSnapshot())!==signature)throw new Error('编曲或账户刚有变化，原编曲已保留，请重新载入');
    localStorage.setItem(backupKey(),JSON.stringify(before));stopPerformanceTake();releasePerformanceKeys();stopSourcePlayback();stopMelodyPlayback();stopArrangementPlayback(false);
-   arrangement.tracks=pending;arrangement.bpm=manifest.bpm;arrangement.baseBpm=manifest.bpm;arrangement.duration=manifest.duration;arrangement.playhead=0;arrangement.sections=Array.from({length:Math.ceil(manifest.duration/30)},(_,i)=>({name:`${Math.floor(i*30/60)}:${String(i*30%60).padStart(2,'0')}`,start:i*30}));arrangement.templateMeta={id:'hong-kong-separated',title:manifest.title,keyName:'AI分离原声',duration:manifest.duration,bars:Math.ceil(manifest.duration*manifest.bpm/240),trackCount:6};state.activeProjectId=null;performanceInput.history=[];performanceInput.trackId=pending[0].id;els.tempoInput.value=String(manifest.bpm);persistArrangement();renderArrangement();await refreshMaterialLibrary();switchView('arrangement');el('stemSessionRestore').disabled=false;status('已载入 6 条同步原曲音频轨。点 S 独奏、M 静音、FX 调效果；六条分离音频也已存入素材库。');showToast('原曲六声部已载入编曲台');
-  }catch(error){status('载入未完成：'+error.message);}finally{busy=false;el('stemSessionLoad').disabled=false;}
+   arrangement.tracks=pending;arrangement.bpm=manifest.bpm;arrangement.baseBpm=manifest.bpm;arrangement.duration=manifest.duration;arrangement.playhead=0;arrangement.sections=Array.from({length:Math.ceil(manifest.duration/30)},(_,i)=>({name:`${Math.floor(i*30/60)}:${String(i*30%60).padStart(2,'0')}`,start:i*30}));arrangement.templateMeta={id:'hong-kong-separated',title:manifest.title,keyName:'AI分离原声',duration:manifest.duration,bars:Math.ceil(manifest.duration*manifest.bpm/240),trackCount:6};state.activeProjectId=null;performanceInput.history=[];performanceInput.trackId=pending[0].id;MeldWorkspaceUI.setWorkspaceTempo("studio",manifest.bpm);persistArrangement();renderArrangement();await refreshMaterialLibrary();switchView('arrangement');show({stemRestore:true});status('已载入 6 条同步原曲音频轨。点 S 独奏、M 静音、FX 调效果；六条分离音频也已存入素材库。');showToast('原曲六声部已载入编曲台');
+  }catch(error){status('载入未完成：'+error.message);}finally{busy=false;show({stemBusy:false});}
  }
  function uploadForSeparation(){
-  el('stemPanel').open=true;
+  MeldWorkspaceUI.openAudioPanel("stemPanel");
   el('stemPanel').querySelector('summary').focus();
   el('stemFile').click();
  }
@@ -63,7 +63,7 @@
    status('已恢复载入前的编曲；分离音频仍在素材库，可再次调用。');
   }catch(error){status('恢复失败：'+error.message);}
  }
- el('stemSessionRestore').disabled=!localStorage.getItem(backupKey());
+ show({stemRestore:Boolean(localStorage.getItem(backupKey()))});
  const linkHost=el('stemStudyLinkHost');
  if(linkHost)MeldWorkspaceUI.mountStemStudyLink(linkHost,()=>{
   switchView('arrangement');

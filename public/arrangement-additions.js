@@ -1,18 +1,5 @@
 (() => {
  const el=id=>document.getElementById(id);
- const panels=['transcriptionPanel','stemPanel','materialLibraryDetails'].map(el);
- const redraw=MeldWorkspaceUI.controls.mountTimelinePanelButtons(el('timelinePanelButtons'),id=>{
-  const open=!el(id).open;
-  for(const panel of panels)panel.open=panel.id===id&&open;
-  refreshButtons();
- });
- function refreshButtons(){
-  redraw(panels.find(panel=>panel.open)?.id);
- }
- for(const panel of panels)panel.addEventListener('toggle',refreshButtons);
- refreshButtons();
- const scroller=document.querySelector('#arrangementView .arrangement-editor');
- scroller.addEventListener('scroll',()=>scroller.style.setProperty('--track-scroll-top',`${scroller.scrollTop}px`),{passive:true});
  const deletion=el('deleteTracksDialog');
  function openDelete(id){
   if(layoutLocked()){showToast('请先停止分轨录制');return;}
@@ -46,9 +33,7 @@
  }
  window.MeldTrackActions={openDelete};
 
- const panel=el('assistantSingleTrack'),instrumentInput=el('assistantTrackInstrument'),instrumentLabel=el('assistantTrackInstrumentLabel');
- const status=el('assistantTrackStatus'),choices=el('assistantTrackChoices'),prompt=el('assistantPrompt');
- let draft=null,busy=false,pickFor='';
+ let draft=null,busy=false,pickFor='',status='';
  const aliases={
   piano:['钢琴','piano'],epiano:['电钢琴','电钢','electric piano','rhodes'],organ:['风琴','organ'],
   acoustic:['木吉他','原声吉他','acoustic guitar'],electric:['电吉他','electric guitar'],
@@ -70,16 +55,12 @@
   return matches.sort((a,b)=>a.index-b.index||b.length-a.length)[0]?.item;
  }
  function renderChoices(){
-  if(draft&&draft.account!==assistantChatStorageKey()){draft=null;pickFor='';status.textContent='';}
-  const current=draft?.account===assistantChatStorageKey();
-  panel.hidden=activeAssistantTask()!=='compose'||(!current&&!status.textContent);
-  instrumentLabel.hidden=!pickFor;
-  choices.hidden=!current;
-  const append=choices.querySelector('[data-single-track="append"]');
-  const appended=draft?.appliedId&&arrangement.tracks.some(track=>track.id===draft.appliedId);
-  append.textContent=appended?'撤销新轨':'追加为新轨';
-  choices.querySelector('[data-single-track="replace"]').hidden=Boolean(appended);
-  for(const button of choices.querySelectorAll('button'))button.disabled=busy||(button.dataset.singleTrack==='save'&&draft?.saved);
+  const account=assistantChatStorageKey();
+  if(draft&&draft.account!==account){draft=null;pickFor='';status='';}
+  const current=draft?.account===account;
+  const appended=Boolean(draft?.appliedId&&arrangement.tracks.some(track=>track.id===draft.appliedId));
+  MeldWorkspaceUI.setSingleTrackView({visible:activeAssistantTask()==='compose'&&Boolean(current||status),
+   picking:Boolean(pickFor),current,appended,busy,saved:Boolean(draft?.saved),status});
  }
  function request(message,preferTrack=false){
   const scope=/(?:只|仅)(?:想)?\s*(?:用|使用|要)|单(?:一)?轨|独奏|\b(?:only|solo|single[ -]track)\b/i.exec(message);
@@ -92,29 +73,29 @@
   if(busy)return true;
   arrangementAssistant.pending=null;draft=null;
   renderAssistantState();
-  if(!arrangementAssistant.connected){status.textContent='单轨生成需要连接在线 AI 服务。';renderChoices();return true;}
-  if(arrangementAssistant.images.length){status.textContent='单轨生成使用文字描述，请先移除参考图。';renderChoices();return true;}
-  const instrument=(pickFor===message&&catalog.find(item=>item.id===instrumentInput.value))
+  if(!arrangementAssistant.connected){status='单轨生成需要连接在线 AI 服务。';renderChoices();return true;}
+  if(arrangementAssistant.images.length){status='单轨生成使用文字描述，请先移除参考图。';renderChoices();return true;}
+  const instrument=(pickFor===message&&catalog.find(item=>item.id===MeldWorkspaceUI.getAssistantSettings().instrument))
    ||(scope&&resolveInstrument(catalog,message.slice(scope.index+scope[0].length)))||namedInstrument;
   if(!instrument){
-   if(pickFor!==message)instrumentInput.innerHTML='<option value="">请选择乐器</option>'+instrumentSelectOptions();
+   if(pickFor!==message)MeldWorkspaceUI.setAssistantSettings({instrument:'',groups:instrumentOptionGroups()});
    pickFor=message;
-   status.textContent='请选择想要的乐器，再点「生成草稿」。';
-   renderChoices();instrumentInput.focus();
+   status='请选择想要的乐器，再点「生成草稿」。';
+   renderChoices();
    return true;
   }
   pickFor='';
   void generateTrack(message,instrument);
   return true;
  }
- window.MeldSingleTrack={request,act:applyTrackChoice,render:renderChoices,clear(){draft=null;pickFor='';status.textContent='';renderChoices();}};
+ window.MeldSingleTrack={request,act:applyTrackChoice,render:renderChoices,clear(){draft=null;pickFor='';status='';renderChoices();}};
  async function generateTrack(message,instrument){
   const account=assistantChatStorageKey();
   const context=assistantContext();
   const key=selectedArrangementTrack()?.noteEditKey||arrangement.templateMeta?.key||state.key;
   const history=arrangementAssistant.messages.filter(item=>item.mode==='online'&&item.kind!=='error').slice(-12).map(({role,text})=>({role,text}));
   appendAssistantMessage('user',message,'online');
-  busy=true;arrangementAssistant.busy=true;status.textContent='正在生成单轨…';renderAssistantState();
+  busy=true;arrangementAssistant.busy=true;status='正在生成单轨…';renderAssistantState();
   try{
    const response=await fetch('/api/assistant/track',{method:'POST',headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(100000),
     body:JSON.stringify({message,bpm:arrangement.bpm,history,research:true,instrument:{id:instrument.id,name:instrument.name,isDrum:instrument.isDrum},
@@ -131,11 +112,11 @@
     instrumentBase:instrument.baseInstrument,instrumentName:instrument.name.slice(0,60),instrumentPatch:part.params||{},key:song.key,notes});
    draft={account,song,material,saved:false};
    arrangementAssistant.pending=null;
-   if(prompt.value.trim()===message)prompt.value='';
-   status.textContent=`${song.title} · ${song.bpm} BPM · ${song.bars} 小节 · ${notes.length} 个音符`;
-   appendAssistantMessage('assistant',status.textContent+'\n单轨草稿已就绪，可追加为新轨或保存到素材库。'+assistantReferenceText(data.references),'online','track');
+   if(assistantDrafts.compose.trim()===message)setAssistantPrompt('','compose');
+   status=`${song.title} · ${song.bpm} BPM · ${song.bars} 小节 · ${notes.length} 个音符`;
+   appendAssistantMessage('assistant',status+'\n单轨草稿已就绪，可追加为新轨或保存到素材库。'+assistantReferenceText(data.references),'online','track');
   }catch(error){
-   if(account===assistantChatStorageKey())status.textContent=error.name==='TimeoutError'?'单轨生成超时，请重试':error.message;
+   if(account===assistantChatStorageKey())status=error.name==='TimeoutError'?'单轨生成超时，请重试':error.message;
   }finally{busy=false;arrangementAssistant.busy=false;renderAssistantState();}
  }
  async function applyTrackChoice(action){
@@ -193,7 +174,7 @@
    draft.appliedTrack=JSON.stringify(cloneArrangementTrackData(track));
   }
   arrangementAssistant.history.push({before,after:MeldArrangementAI.fingerprint(assistantSnapshot()),addedTrackId:replace?null:track.id});
-  if(replace){draft=null;status.textContent='';}
+  if(replace){draft=null;status='';}
   if(arrangementAssistant.history.length>15)arrangementAssistant.history.shift();
   renderAssistantState();
   showToast(replace?'已替换当前音轨，可撤销':'已追加单轨，可撤销');

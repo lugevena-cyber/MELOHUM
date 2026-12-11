@@ -1,5 +1,5 @@
 /* Arrangement workspace and its full-screen note editor share this palette. */
-:is(body.show-arrangement-studio, .track-detail-page.roll-workspace) {
+:is(body:has(#arrangementView.active), .track-detail-page.roll-workspace) {
   --studio-dim: #81869e;
   --studio-selection-line: #7760ad;
   --studio-roll-row: #222632;
@@ -21,7 +21,7 @@
   font-family: system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
 }
 
-  :is(body.show-arrangement-studio, .track-detail-page.roll-workspace) {
+  :is(body:has(#arrangementView.active), .track-detail-page.roll-workspace) {
     --studio-dim: #656d85;
     --studio-selection-line: #9c87cd;
     --studio-roll-row: #f4f4fb;
@@ -100,7 +100,7 @@
   box-shadow: none;
 }
 #arrangementView :is(button, a, input, select, summary, textarea):focus-visible,
-.show-arrangement-studio #trackDialog :focus-visible,
+body:has(#arrangementView.active) #trackDialog :focus-visible,
 .roll-workspace.track-detail-page :focus-visible {
   outline: 2px solid var(--studio-focus);
   outline-offset: 2px;
@@ -475,7 +475,7 @@
 
 #arrangementView :is(.arrangement-template-drawer, .transcription-panel, .track-channel-panel, .material-library, .performance-panel, .drum-step-panel),
 #arrangementView :is(.assistant-status, .assistant-options, .assistant-messages, .assistant-plan, .assistant-message),
-.show-arrangement-studio :is(#trackDialog, #projectDialog) {
+body:has(#arrangementView.active) :is(#trackDialog, #projectDialog) {
   color: var(--studio-text);
   background: var(--studio-surface);
   border-color: var(--studio-line);
@@ -494,13 +494,13 @@
 }
 #arrangementView :is(.arrangement-utility, #assistantSidebar) :is(p,small,output,label),
 #arrangementView :is(.arrangement-utility, #assistantSidebar) :is(a,.assistant-link),
-.show-arrangement-studio :is(#trackDialog, #projectDialog) :is(p,label,small) { color: var(--studio-muted); }
+body:has(#arrangementView.active) :is(#trackDialog, #projectDialog) :is(p,label,small) { color: var(--studio-muted); }
 #arrangementView .arrangement-footer :is(p,button) { font-size: .75rem; }
 #arrangementView .arrangement-footer button { color: var(--studio-violet); }
 #arrangementView :is(.transcription-body, .track-channel-panel, .material-library, .performance-panel, #assistantSidebar, .editable-piano-roll, .inline-roll-header) :is(button:not(.solid-action):not(.record-take-button),select,input:not([type="checkbox"]):not([type="range"]),textarea),
 .track-detail-page.roll-workspace .editable-piano-roll :is(button,select,input:not([type="checkbox"])),
-.show-arrangement-studio #trackDialog :is(input,button),
-.show-arrangement-studio #projectDialog :is(input,textarea) {
+body:has(#arrangementView.active) #trackDialog :is(input,button),
+body:has(#arrangementView.active) #projectDialog :is(input,textarea) {
   min-width: 0;
   max-width: 100%;
   border-color: var(--studio-line);
@@ -566,10 +566,10 @@
 }
 #arrangementView #arrangeDrumPads .drum-pad.active small { color: #3e2b61; }
 #arrangementView .night-pocket-controls audio { max-width: 100%; }
-.show-arrangement-studio :is(#trackDialog,#projectDialog) { border: 1px solid var(--studio-line); }
-.show-arrangement-studio :is(#trackDialog,#projectDialog) h2 { color: var(--studio-text); font-family: var(--sans); }
-.show-arrangement-studio #trackDialog .track-instrument-choices button[aria-current="true"] { border-color: var(--studio-violet); background: var(--studio-violet-bg); }
-.show-arrangement-studio #trackDialog .track-instrument-choices button:hover:not(:disabled) { border-color: var(--studio-violet); }
+body:has(#arrangementView.active) :is(#trackDialog,#projectDialog) { border: 1px solid var(--studio-line); }
+body:has(#arrangementView.active) :is(#trackDialog,#projectDialog) h2 { color: var(--studio-text); font-family: var(--sans); }
+body:has(#arrangementView.active) #trackDialog .track-instrument-choices button[aria-current="true"] { border-color: var(--studio-violet); background: var(--studio-violet-bg); }
+body:has(#arrangementView.active) #trackDialog .track-instrument-choices button:hover:not(:disabled) { border-color: var(--studio-violet); }
 
 #arrangementView #assistantSidebar.assistant-docked {
   position: static;
@@ -625,7 +625,7 @@
   .arrangement-inspector { position: static; max-height: none; overflow: visible; }
 }
 @media (max-width: 690px) {
-  body.show-arrangement-studio { --studio-control: 40px; }
+  body:has(#arrangementView.active) { --studio-control: 40px; }
   #arrangementView .arrangement-heading { padding-top: 12px; }
   #arrangementView .arrangement-toolbar { gap: 8px; }
   #arrangementView .arrangement-toolbar-center { flex: 1 1 100%; }
@@ -641,7 +641,7 @@
   #arrangementView .assistant-docked .assistant-launcher { min-height: 44px; }
 }
 @media (max-width: 690px), (pointer: coarse) {
-  body.show-arrangement-studio { --studio-row: 149px; }
+  body:has(#arrangementView.active) { --studio-row: 149px; }
   #arrangementView .arrange-track-header { grid-template-rows: 34px 84px 21px; gap: 2px 4px; padding-inline: 5px; }
   #arrangementView .arrange-track-buttons { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
   #arrangementView .arrange-track-buttons button { min-height: 40px; }

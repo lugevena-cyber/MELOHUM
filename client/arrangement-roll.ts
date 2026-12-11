@@ -1,3 +1,4 @@
+import { mountRollSurface } from './arrangement-roll-surface';
 import type { KeyInput, PianoRollNote } from './piano-roll-core';
 import type { mount } from './piano-roll';
 import { createInlineRollControls, mountAudioTrackSummary } from './arrangement-roll-header';
@@ -44,15 +45,8 @@ type ArrangementRollOptions<T extends Track> = {
 export function createArrangementRoll<T extends Track>(options: ArrangementRollOptions<T>) {
   const {inline,trackControls,empty,demo}=options;
   const renderTrackControls=createInlineRollControls(trackControls,options.select,open);
-  const page = document.createElement('main');
-  page.className = 'track-detail-page roll-workspace';
-  page.hidden = true;
-  const header = document.createElement('header');
-  header.className = 'roll-workspace-header';
-  const host = document.createElement('section');
-  host.className = 'arrangement-note-editor';
-  page.append(header, host);
-  document.body.append(page);
+  const {host,header,show}=mountRollSurface(inline,empty);
+  let fullTrackId: string|undefined;
 
   let roll: ReturnType<typeof mount> | undefined;
   let rollHeader: Header | undefined;
@@ -102,18 +96,14 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
 
   function render() {
     const tracks = options.tracks();
-    const fullTrack = tracks.find(track => track.id === trackFromUrl());
-    page.hidden = !fullTrack;
-    document.body.classList.toggle('editing-track-detail', Boolean(fullTrack));
-
+    const fullTrack = options.showingArrangement() ? tracks.find(track=>track.id===trackFromUrl()) : undefined;
+    fullTrackId=fullTrack?.id;
     const selected = options.selected();
+    show(Boolean(fullTrack),Boolean(fullTrack??selected));
     renderTrackControls(tracks.map(({id,name})=>({id,name})),selected?.id,options.locked());
     if (!fullTrack && !options.showingArrangement()) return;
 
     const track = fullTrack ?? selected;
-    const destination = fullTrack ? page : inline;
-    if (host.parentElement !== destination) destination.append(host);
-    empty.hidden = Boolean(track);
     if (!track || track.id !== currentId) resetEditor();
     currentId = track?.id;
     if (!track) return;
@@ -147,7 +137,7 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
       directTonic: true,
       auditionPitch: fullTrack ? (midi: number) => {
         const request = ++auditionRequest;
-        void options.audition(track, midi, () => request === auditionRequest && !page.hidden &&
+        void options.audition(track, midi, () => request === auditionRequest && fullTrackId === track.id &&
           trackFromUrl() === track.id && currentId === track.id);
       } : undefined,
     };
@@ -172,6 +162,7 @@ export function createArrangementRoll<T extends Track>(options: ArrangementRollO
       });
       render();
     },
+    isDetailOpen:()=>Boolean(fullTrackId),
     activeTrack: () => options.tracks().find(track => track.id === currentId),
     highlightMidi: (midi: number, on: boolean) => roll?.highlightMidi(midi, on),
     setPlayhead: (time: number) => roll?.setPlayhead(time),

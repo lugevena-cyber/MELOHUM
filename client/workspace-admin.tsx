@@ -128,7 +128,7 @@ export function mountAdmin(dialog:HTMLDialogElement,launcher:HTMLElement,refresh
   function open(){
     if(dialog.open)return;
     flushSync(()=>root.render(<Fragment key={++revision}>
-      <header><h2 id="adminOverviewTitle">Melohum 管理台</h2><form method="dialog"><button type="submit" autoFocus>关闭</button></form></header>
+      <header><h2 id="adminOverviewTitle">Uh Hum 嗯哼编曲 管理台</h2><form method="dialog"><button type="submit" autoFocus>关闭</button></form></header>
       <OverviewPanel/><UsagePanel/><AnnouncementPanel refreshUnread={refreshUnread}/>
     </Fragment>));
     dialog.showModal();

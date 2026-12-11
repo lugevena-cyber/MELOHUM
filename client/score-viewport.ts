@@ -38,3 +38,18 @@ export function bindScorePan(panel:HTMLElement) {
   });
 }
 
+
+export function keepScoreCenter(panel:HTMLElement,scale:number){
+  const {scrollLeft,scrollTop,clientWidth,clientHeight}=panel;
+  const left=scale?(scrollLeft+clientWidth/2)*scale-clientWidth/2:0;
+  const top=scale?(scrollTop+clientHeight/2)*scale-clientHeight/2:0;
+  return ()=>panel.scrollTo(left,top);
+}
+
+export function followScoreCursor(panel:HTMLElement,indicator?:HTMLElement|null){
+  if(!indicator)return;
+  const cursor=indicator.getBoundingClientRect(),viewport=panel.getBoundingClientRect();
+  const offset=cursor.top-viewport.top;
+  if(offset>panel.clientHeight-80)panel.scrollTop+=offset-30;
+  else if(offset<0)panel.scrollTop+=offset-18;
+}

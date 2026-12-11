@@ -1,3 +1,5 @@
+import { workspaceLocation } from "./workspace-location";
+import type {WorkspacePage} from "./workspace-routes";
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -109,12 +111,12 @@ function AuthForm({initial,options,close,cooldowns}:{
     }
   }
 
-  const title=account?(sites?'我的云端工作台':'云端账户'):mode==='signup'?'创建 Melohum 账户':mode==='reset'?'找回 Melohum 密码':sites?'邮箱登录 Melohum':'登录 Melohum';
+  const title=account?(sites?'我的云端工作台':'云端账户'):mode==='signup'?'创建 Uh Hum 嗯哼编曲 账户':mode==='reset'?'找回 Uh Hum 嗯哼编曲 密码':sites?'邮箱登录 Uh Hum 嗯哼编曲':'登录 Uh Hum 嗯哼编曲';
   const accountName=account?.email || (account?.authMethod==='wechat'?'微信账户':'云端账户');
   const description=account?`已登录 ${accountName}，${sites?'作品、草稿、音色和录音将保存到你的云端账户':local?'数据保存在云端数据库':'作品与音色会同步到该账户'}。`:
-    mode==='signup'?(sites?'邮箱就是你的账号。验证邮箱后，设置一份专用于 Melohum 的密码。':'注册后，你的作品、编曲与自定义音色会保存在云端。'):
+    mode==='signup'?(sites?'邮箱就是你的账号。验证邮箱后，设置一份专用于 Uh Hum 嗯哼编曲 的密码。':'注册后，你的作品、编曲与自定义音色会保存在云端。'):
     mode==='reset'?'验证注册邮箱后设置新密码，原有作品和素材会保留。':
-    sites?'使用注册邮箱和 Melohum 网站密码，继续你的云端创作。':'登录后，作品、编曲和自定义音色会同步到你的云端账户。';
+    sites?'使用注册邮箱和 Uh Hum 嗯哼编曲 网站密码，继续你的云端创作。':'登录后，作品、编曲和自定义音色会同步到你的云端账户。';
   const submitLabel=mode==='signup'?(sites?'验证邮箱并注册':local?'创建云端账户':'创建账户'):mode==='reset'?'验证并重置密码':local&&!sites?'登录云端账户':'登录并同步';
   const social=Object.entries(providerLabels).filter(([id])=>config?.socialProviders?.includes(id));
   return <>
@@ -148,7 +150,7 @@ function AuthForm({initial,options,close,cooldowns}:{
           {hasCode&&<label><span>邮箱验证码</span><input ref={code} id="authCodeInput" required disabled={busy==='submit'} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" placeholder="邮件中的 6 位数字" /></label>}
         </div>}
         {(!needsCode||hasCode)&&<label>
-          <span>{mode==='reset'?'新的 Melohum 网站密码':'Melohum 网站密码'}</span>
+          <span>{mode==='reset'?'新的 Uh Hum 嗯哼编曲 网站密码':'Uh Hum 嗯哼编曲 网站密码'}</span>
           <input ref={password} id="authPasswordInput" required disabled={busy==='submit'} type="password" autoComplete={mode==='login'?'current-password':'new-password'} minLength={8} maxLength={sites?16:undefined} pattern={sites?passwordPattern:undefined} placeholder={sites?'8–16 位字母和数字':'至少 8 位字符'} />
           {sites&&<small className="auth-hint">仅限字母和数字，且两者都要包含。这是本站密码，与邮箱本身的密码无关。</small>}
         </label>}
@@ -168,14 +170,23 @@ export function mountAuthDialog(dialog: HTMLDialogElement, host: HTMLElement) {
   const root = createRoot(host);
   const cooldowns = new Map<string,number>();
   let revision = 0;
+  let opener:HTMLElement|null=null, openedOn:WorkspacePage;
   const close = ()=>{
     if(dialog.open)dialog.close();
   };
-  dialog.addEventListener('close',()=>{if(!dialog.open)root.render(null);});
+  dialog.addEventListener('close',()=>{
+    if(dialog.open)return;
+    root.render(null);
+    if(workspaceLocation.getState()===openedOn&&opener?.isConnected)opener.focus({preventScroll:true});
+    opener=null;
+  });
+  workspaceLocation.subscribe((page,previous)=>{if(page!==previous)close();});
   dialog.addEventListener('click',event=>{if(event.target===dialog)close();});
   return {
     open(initial: Mode, options: Options) {
       if(dialog.open)return;
+      openedOn=workspaceLocation.getState();
+      opener=document.activeElement instanceof HTMLElement?document.activeElement:null;
       dialog.classList.toggle('account-mode',Boolean(options.account));
       flushSync(()=>root.render(<AuthForm key={++revision} initial={initial} options={options} close={close} cooldowns={cooldowns}/>));
       dialog.showModal();

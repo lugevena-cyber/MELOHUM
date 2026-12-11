@@ -1,3 +1,4 @@
+import { WorkspaceButton } from "./workspace-command";
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { useLayoutEffect,useRef } from 'react';
@@ -21,13 +22,13 @@ function Inspector({m,a}:{m:Model;a:Actions}) {
  return <>
   <div className="pitch-editor-selection"><span className="pitch-editor-badge">↔ 音符编辑</span><output id="pitchSelection" aria-live="polite">{m.label}</output></div>
   <div className="pitch-editor-actions">
-   <button id="pitchAddBtn" type="button" onClick={a.add}>＋ 添加音符</button>
-   <button id="pitchDrawBtn" type="button" aria-pressed={m.drawing} onClick={a.draw}>{m.drawing?'✓ 点击画布写音符':'画笔添加'}</button>
-   <button id="pitchDeleteBtn" type="button" disabled={m.midi===undefined} onClick={a.remove}>删除选中</button>
+   <WorkspaceButton id="pitchAddBtn" type="button" onClick={a.add}>＋ 添加音符</WorkspaceButton>
+   <WorkspaceButton id="pitchDrawBtn" type="button" aria-pressed={m.drawing} onClick={a.draw}>{m.drawing?'✓ 点击画布写音符':'画笔添加'}</WorkspaceButton>
+   <WorkspaceButton id="pitchDeleteBtn" type="button" disabled={m.midi===undefined} onClick={a.remove}>删除选中</WorkspaceButton>
    <button id="pitchDownBtn" type="button" aria-label="降低音高" disabled={m.midi===undefined||m.midi<=24} onClick={()=>a.step(-1)}>− 音高</button>
    <button id="pitchUpBtn" type="button" aria-label="升高音高" disabled={m.midi===undefined||m.midi>=96} onClick={()=>a.step(1)}>＋ 音高</button>
-   <button id="pitchUndoBtn" type="button" disabled={!m.canUndo} onClick={()=>a.undo(false)}>↶ 撤销</button>
-   <button id="pitchRedoBtn" type="button" disabled={!m.canRedo} onClick={()=>a.undo(true)}>↷ 重做</button>
+   <WorkspaceButton id="pitchUndoBtn" type="button" disabled={!m.canUndo} onClick={()=>a.undo(false)}>↶ 撤销</WorkspaceButton>
+   <WorkspaceButton id="pitchRedoBtn" type="button" disabled={!m.canRedo} onClick={()=>a.undo(true)}>↷ 重做</WorkspaceButton>
   </div>
   <div className="note-inspector">
    <label>选择音符<select id="noteSelect" aria-label="选择要编辑的音符" value={m.selected} onChange={e=>a.select(Number(e.target.value))}><option value={-1} hidden />{options(m.notes)}</select></label>

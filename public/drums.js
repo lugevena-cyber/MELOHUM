@@ -115,7 +115,8 @@ const DRUM_PATTERNS={
 };
 function drumBarPosition(){const beat=Math.max(1,Number(performanceElement('arrangeRecordBeat').value)||1);return {offset:(beat-1)*60/arrangement.baseBpm,grid:60/arrangement.baseBpm/4};}
 function renderDrumSequencer(){
- const panel=performanceElement('drumStepPanel'),track=selectedPerformanceTrack(),kit=drumKitFromTrack(track);panel.hidden=!kit;
+ const track=selectedPerformanceTrack(),kit=drumKitFromTrack(track);
+ MeldWorkspaceUI.setArrangementPanel({drumSequencer:Boolean(kit)});
  if(!kit)return;
  const {offset,grid}=drumBarPosition();
  const rows=kit===RECORDED_DRUM_ID?DRUM_STEP_ROWS.filter(midi=>Object.hasOwn(RECORDED_DRUMS,midi)):DRUM_STEP_ROWS;
@@ -150,5 +151,5 @@ async function previewDrumBar(){
  try{await prepareSampledInstrument(drumKitFromTrack(track),context);}catch(error){showToast(error.message);return;}
  if(selectedPerformanceTrack()!==track||performanceInput.recording)return;
  track.notes.filter(note=>note.start>=offset-.001&&note.start<offset+16*grid-.001).forEach(note=>scheduleArrangementTrackNote(track,{...note,duration:note.duration*speed},context.currentTime+.04+(note.start-offset)*speed));
- arrangement.isPlaying=true;syncArrangementPlayButtons();els.arrangeStatus.textContent='正在试听当前鼓机小节';arrangement.endTimer=window.setTimeout(()=>stopArrangementPlayback(),16*grid*speed*1000+800);
+ arrangement.isPlaying=true;setArrangementPlaybackStatus('正在试听当前鼓机小节');arrangement.endTimer=window.setTimeout(()=>stopArrangementPlayback(),16*grid*speed*1000+800);
 }

@@ -25,7 +25,3 @@ async function loadInstrumentSample(bankId,file,context){
  }
  const buffer=await context.decodeAudioData(bytes);if(!buffer?.duration)throw new Error(file+' 无法解码');return buffer;
 }
-function setupStandaloneAudioMode(){
- const notice=document.getElementById('standaloneModeNote');if(!notice)return;
- notice.hidden=!(typeof location!=='undefined'&&location.protocol==='file:');
-}

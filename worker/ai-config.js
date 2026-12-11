@@ -39,7 +39,7 @@ export async function aiConfigSummary(env){
 }
 function validateUrl(value){
  let url;try{url=new URL(value);}catch{throw new ApiError(400,'请输入有效的服务地址');}
- if(url.protocol!=='https:'||url.hostname!=='melohum-ai.lugevena.workers.dev'||url.pathname!=='/chat/completions'||url.username||url.password||url.search||url.hash)throw new ApiError(400,'目前仅支持 Melohum 的 HTTPS AI 代理地址');
+ if(url.protocol!=='https:'||url.hostname!=='melohum-ai.lugevena.workers.dev'||url.pathname!=='/chat/completions'||url.username||url.password||url.search||url.hash)throw new ApiError(400,'目前仅支持 Uh Hum 嗯哼编曲 的 HTTPS AI 代理地址');
  return url.href;
 }
 export async function saveAiConfig(env,data,user){

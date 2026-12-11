@@ -220,7 +220,7 @@ const LAB_KEY_MAP = {
 };
 
 const state = {
-  currentView: "studio",
+  get currentView(){return MeldWorkspaceUI.workspaceLocation.getState();},
   instrument: "piano",
   view: "pitch",
   scaleSnap: false,
@@ -253,13 +253,14 @@ const state = {
   demoMode: false,
 };
 
+MeldWorkspaceUI.viewState.mountWorkspaceReadouts();
 MeldWorkspaceUI.controls.mountAudioControls({
   startBlankBtn: () => addEditorNote(),
   grandPianoAuditionBtn: () => auditionGrandPiano(),
   labSaveRecording: () => labRecordingActions?.saveRecording(),
   labRecordButton: () => labRecordingActions?.toggleRecording(),
   labDownloadMidi: () => labRecordingActions?.downloadMidi(),
-  labRecordingName: () => labRecordingActions?.updateDownloads(),
+  labRecordingName: name => labRecordingActions?.updateDownloads(name),
   labDiscardRecording: () => labRecordingActions?.discardRecording(),
   arrangeRecordBeat: () => renderDrumSequencer(),
   arrangementBarLoopForm: () => submitArrangementBarLoop(),
@@ -293,9 +294,8 @@ MeldWorkspaceUI.controls.mountAudioControls({
   materialExportBtn: () => exportMaterial(),
   materialImportBtn: () => materialElement('materialImportInput').click(),
   materialImportInput: file => importMaterial(file),
-  materialInsertAt: () => { materialElement('materialInsertBar').disabled = materialElement('materialInsertAt').value !== 'bar'; },
   materialInsertMode: () => renderMaterialLibrary(),
-  materialInsertTarget: value => { materialElement('materialUseTimbre').checked = value === 'new'; renderMaterialLibrary(); },
+  materialInsertTarget: () => renderMaterialLibrary(),
   arrangeInputTrack: value => selectPerformanceTrack(value),
   arrangeInputInstrument: value => changePerformanceInstrument(value),
   arrangeRecordBtn: () => startPerformanceTake(),
@@ -311,30 +311,25 @@ MeldWorkspaceUI.controls.mountAudioControls({
   recognitionInstrument: value => setRecognitionProfile(value),
   recognitionReanalyze: () => reanalyzeRecognition(),
   recognitionUndo: () => undoRecognitionAnalysis(),
+  assignRhythmPitch: (index, midi) => assignRhythmPitch(index, midi),
 
   labParameter: (key, value) => updateLabParameter(key, value),
-  projectFilters(value) {
-    projectFilter = value;
-    renderProjects();
-  },
-  arrangementTempo() {
-    const input = els.arrangementTempoInput;
-    const tempo = Math.max(50, Math.min(160, Number(input.value) || 84));
-    input.value = String(tempo);
+  projectFilters: renderProjects,
+  arrangementTempo(tempo) {
     if (tempo === arrangement.bpm) return;
     const resume = arrangement.isPlaying || arrangement.loadingAudio;
     const offset = arrangement.playhead;
     if (resume) stopArrangementPlayback(false);
     arrangement.bpm = tempo;
-    els.tempoInput.value = String(tempo);
+    MeldWorkspaceUI.setWorkspaceTempo("studio",tempo);
     persistArrangement();
     renderArrangement();
     if (state.metronome) startMetronome();
     if (resume) playArrangement(offset);
   },
   projectClearFilter: ()=>{
-    els.projectSearch.value="";
-    document.querySelector('[data-project-filter="all"]').click();
+    MeldWorkspaceUI.controls.resetProjectFilters();
+    renderProjects();
   },
   projectSearch: renderProjects,
   emptyDemoBtn: () => {
@@ -373,12 +368,12 @@ MeldWorkspaceUI.controls.mountAudioControls({
     drawer.querySelector("summary").focus({preventScroll:true});
     drawer.scrollIntoView({block:"start"});
   },
-  studioInstrumentSearch: filterStudioInstruments,
+  studioInstrumentSearch: renderInstruments,
   demoBtn: createDemoData,
   exportBtn: exportMidi,
   loopBtn: () => {
     state.loop = !state.loop;
-    els.loopBtn.setAttribute("aria-pressed", String(state.loop));
+    MeldWorkspaceUI.setStudioCapture({loopEnabled:state.loop});
     showToast(state.loop ? "循环播放已开启" : "循环播放已关闭");
   },
   metronomeBtn: () => {
@@ -389,8 +384,6 @@ MeldWorkspaceUI.controls.mountAudioControls({
   sourcePlayBtn: toggleSourcePlayback,
   sourceDeleteBtn: removeSource,
   tempoInput: () => {
-    const bpm = Math.max(50, Math.min(160, Number(els.tempoInput.value) || 84));
-    els.tempoInput.value = String(bpm);
     if (state.demoMode) {
       const wasPlaying = state.isPlaying;
       stopMelodyPlayback();
@@ -402,15 +395,10 @@ MeldWorkspaceUI.controls.mountAudioControls({
     }
   },
   scaleSnapBtn: () => setScaleSnap(!state.scaleSnap),
-  studioOpenAssistant: () => {
-    const toggle = document.getElementById("assistantSidebarToggle");
-    if (toggle.getAttribute("aria-expanded") !== "true") toggle.click();
-    document.getElementById("assistantPrompt").focus();
-  },
+  studioOpenAssistant: () => openWorkspaceAssistant(),
   keySummary: () =>
     els.analysisPanel.scrollIntoView({ behavior: "smooth", block: "center" })
   ,
-  helpBtn: () => els.helpDialog.showModal(),
   authBtn: () => openAuthDialog("login"),
   saveProjectBtn: () => openProjectDialog("save", state.activeProjectId),
   worksSaveBtn: () => openProjectDialog("save", state.activeProjectId),
@@ -424,7 +412,6 @@ MeldWorkspaceUI.controls.mountAudioControls({
     switchView("studio");
     showToast("已开始一首新作品");
   },
-  helpCloseBtn: () => els.helpDialog.close(),
   play() {
     if (state.isPlaying) stopMelodyPlayback();
     else playMelody(0);
@@ -439,8 +426,8 @@ MeldWorkspaceUI.controls.mountAudioControls({
   key() {
     stopLabPlayback();
     labKeyOverride = MeldPianoRollCore.key({
-      tonic: document.getElementById("labTonic").value,
-      mode: document.getElementById("labScaleMode").value,
+      tonic: MeldWorkspaceUI.getLabControls().tonic,
+      mode: MeldWorkspaceUI.getLabControls().mode,
     });
     renderLabKeyboard();
   },
@@ -457,124 +444,39 @@ MeldWorkspaceUI.controls.mountAudioControls({
 });
 
 const els = {
-  headerKey: document.getElementById("headerKey"),
-  headerKeyNote: document.getElementById("headerKeyNote"),
-  keyConfidenceDial: document.getElementById("keyConfidenceDial"),
   keySummary: document.getElementById("keySummary"),
   instrumentCards: document.getElementById("instrumentCards"),
   melodyCanvas: document.getElementById("melodyCanvas"),
-  canvasEmpty: document.getElementById("canvasEmpty"),
-  pitchViewBtn: document.getElementById("pitchViewBtn"),
-  waveViewBtn: document.getElementById("waveViewBtn"),
-  stageStateText: document.getElementById("stageStateText"),
-  stageDetail: document.getElementById("stageDetail"),
-  liveStatus: document.querySelector(".live-status"),
-  scaleSnapBtn: document.getElementById("scaleSnapBtn"),
   canvasScaleRail: document.getElementById("canvasScaleRail"),
-  liveNote: document.getElementById("liveNote"),
-  noteName: document.getElementById("noteName"),
-  noteOctave: document.getElementById("noteOctave"),
-  noteCents: document.getElementById("noteCents"),
-  durationLabel: document.getElementById("durationLabel"),
-  playBtn: document.getElementById("playBtn"),
-  playLabel: document.getElementById("playLabel"),
-  playSubLabel: document.getElementById("playSubLabel"),
-  tempoInput: document.getElementById("tempoInput"),
-  loopBtn: document.getElementById("loopBtn"),
-  metronomeBtn: document.getElementById("metronomeBtn"),
-  recordBtn: document.getElementById("recordBtn"),
-  recordLabel: document.getElementById("recordLabel"),
-  recordTime: document.getElementById("recordTime"),
-  recordZone: document.querySelector(".record-zone"),
-  levelMeter: document.getElementById("levelMeter"),
-  uploadBtn: document.getElementById("uploadBtn"),
   audioInput: document.getElementById("audioInput"),
-  sourcePlayer: document.getElementById("sourcePlayer"),
   sourceAudio: document.getElementById("sourceAudio"),
-  sourcePlayBtn: document.getElementById("sourcePlayBtn"),
   sourceDeleteBtn: document.getElementById("sourceDeleteBtn"),
-  sourceFileName: document.getElementById("sourceFileName"),
-  sourceFileMeta: document.getElementById("sourceFileMeta"),
-  processingSteps: document.getElementById("processingSteps"),
-  keyName: document.getElementById("keyName"),
-  scaleName: document.getElementById("scaleName"),
-  keyFriendly: document.getElementById("keyFriendly"),
   scaleNotes: document.getElementById("scaleNotes"),
-  noteCount: document.getElementById("noteCount"),
-  rangeStat: document.getElementById("rangeStat"),
-  confidenceStat: document.getElementById("confidenceStat"),
-  relatedKey: document.getElementById("relatedKey"),
-  analysisStatus: document.getElementById("analysisStatus"),
   analysisPanel: document.getElementById("analysisPanel"),
   demoBtn: document.getElementById("demoBtn"),
-  exportBtn: document.getElementById("exportBtn"),
-  helpBtn: document.getElementById("helpBtn"),
-  helpDialog: document.getElementById("helpDialog"),
-  helpCloseBtn: document.getElementById("helpCloseBtn"),
-  toast: document.getElementById("toast"),
-  cloudStatus: document.getElementById("cloudStatus"),
-  authBtn: document.getElementById("authBtn"),
   authDialog: document.getElementById("authDialog"),
   studioView: document.getElementById("studioView"),
   worksView: document.getElementById("worksView"),
   labView: document.getElementById("labView"),
-  saveProjectBtn: document.getElementById("saveProjectBtn"),
   worksSaveBtn: document.getElementById("worksSaveBtn"),
   worksNewBtn: document.getElementById("worksNewBtn"),
-  projectGrid: document.getElementById("projectGrid"),
-  projectEmpty: document.getElementById("projectEmpty"),
-  projectSearch: document.getElementById("projectSearch"),
-  projectTotal: document.getElementById("projectTotal"),
-  projectNotesTotal: document.getElementById("projectNotesTotal"),
-  projectLatest: document.getElementById("projectLatest"),
-  libraryStorageCopy: document.getElementById("libraryStorageCopy"),
-  emptyBackBtn: document.getElementById("emptyBackBtn"),
-  emptyDemoBtn: document.getElementById("emptyDemoBtn"),
+  projectGridHost: document.getElementById("projectGridHost"),
   projectDialog: document.getElementById("projectDialog"),
   deleteDialog: document.getElementById("deleteDialog"),
   labInstrumentList: document.getElementById("labInstrumentList"),
   labKeyboard: document.getElementById("labKeyboard"),
   labCanvas: document.getElementById("labCanvas"),
-  labPresetName: document.getElementById("labPresetName"),
-  labPresetMeta: document.getElementById("labPresetMeta"),
-  labNoteReadout: document.getElementById("labNoteReadout"),
-  labStatusText: document.getElementById("labStatusText"),
   labArpBtn: document.getElementById("labArpBtn"),
   labResetBtn: document.getElementById("labResetBtn"),
   labSavePresetBtn: document.getElementById("labSavePresetBtn"),
   labPresetGrid: document.getElementById("labPresetGrid"),
-  attackControl: document.getElementById("attackControl"),
-  decayControl: document.getElementById("decayControl"),
-  sustainControl: document.getElementById("sustainControl"),
-  releaseControl: document.getElementById("releaseControl"),
-  brightnessControl: document.getElementById("brightnessControl"),
-  spaceControl: document.getElementById("spaceControl"),
-  driveControl: document.getElementById("driveControl"),
-  attackValue: document.getElementById("attackValue"),
-  decayValue: document.getElementById("decayValue"),
-  sustainValue: document.getElementById("sustainValue"),
-  releaseValue: document.getElementById("releaseValue"),
-  brightnessValue: document.getElementById("brightnessValue"),
-  spaceValue: document.getElementById("spaceValue"),
-  driveValue: document.getElementById("driveValue"),
   myPatchGrid: document.getElementById("myPatchGrid"),
-  myPatchEmpty: document.getElementById("myPatchEmpty"),
   patchDialog: document.getElementById("patchDialog"),
   arrangementView: document.getElementById("arrangementView"),
-  arrangePlayBtn: document.getElementById("arrangePlayBtn"),
-  timelinePlayBtn: document.getElementById("timelinePlayBtn"),
-  arrangeTime: document.getElementById("arrangeTime"),
-  arrangeStatus: document.getElementById("arrangeStatus"),
-  arrangementTempoInput: document.getElementById("arrangementTempoInput"),
-  arrangeMetronomeBtn: document.getElementById("arrangeMetronomeBtn"),
-  arrangementTrackCount: document.getElementById("arrangementTrackCount"),
-  arrangementNoteCount: document.getElementById("arrangementNoteCount"),
-  arrangementLength: document.getElementById("arrangementLength"),
   arrangementTrackHeaders: document.getElementById("arrangementTrackHeaders"),
   arrangementRuler: document.getElementById("arrangementRuler"),
   arrangementLanes: document.getElementById("arrangementLanes"),
   arrangementPlayhead: document.getElementById("arrangementPlayhead"),
-  arrangementEmpty: document.getElementById("arrangementEmpty"),
   arrangementEmptyAddBtn: document.getElementById("arrangementEmptyAddBtn"),
   addTrackBtn: document.getElementById("addTrackBtn"),
   arrangeAutoFillBtn: document.getElementById("arrangeAutoFillBtn"),
@@ -603,7 +505,6 @@ let pendingDisplayMidi=null;
 let liveWaveImage = null;
 let projects = [];
 let projectPreview = null;
-let projectFilter = "all";
 let pendingDeleteProjectId = null;
 let labState = {
   instrument: "electric",
@@ -686,27 +587,19 @@ async function resumePlaybackAudio(context) {
 }
 
 function showToast(message, duration = 2600) {
-  els.toast.textContent = message;
-  els.toast.classList.add("visible");
+  MeldWorkspaceUI.viewState.setToast({message,visible:true});
   window.clearTimeout(showToast.timer);
   showToast.timer = window.setTimeout(() => {
-    els.toast.classList.remove("visible");
+    MeldWorkspaceUI.viewState.setToast({visible:false});
   }, duration);
 }
 
 function setStep(step) {
-  [...els.processingSteps.children].forEach((item, index) => {
-    item.classList.toggle("done", index < step);
-    item.classList.toggle("active", index === step);
-    if (index < step) item.classList.remove("active");
-  });
+  MeldWorkspaceUI.setStudioCapture({analysisStep:step});
 }
 
 function resetSteps() {
-  [...els.processingSteps.children].forEach((item, index) => {
-    item.classList.remove("done", "active");
-    if (index === 0) item.classList.add("active");
-  });
+  setStep(0);
 }
 
 function loadCustomPatches() {
@@ -775,42 +668,19 @@ function getInstrumentPatch(id) {
 }
 
 function renderInstruments() {
-  updateStudioInstrumentLabel();
+  const query=document.getElementById("studioInstrumentSearch").value.trim().toLowerCase();
   const items=getAllInstrumentDefinitions().map(instrument=>({
     ...instrument,sampled:isSampledInstrument(instrument.baseInstrument||instrument.id),
   }));
-  MeldWorkspaceUI.controls.renderStudioCards(els.instrumentCards,items,state.instrument,id=>selectInstrument(id,true));
-  filterStudioInstruments();
-}
-
-function filterStudioInstruments() {
-  const query = document.getElementById("studioInstrumentSearch").value.trim().toLowerCase();
-  let matches=0;
-  for (const card of els.instrumentCards.children) {
-    card.hidden = !card.dataset.search.includes(query) || (!query && card.dataset.dx7 && card.dataset.instrument !== state.instrument);
-    if (!card.hidden) matches++;
-  }
-  document.getElementById("studioInstrumentEmpty").hidden = matches > 0;
-}
-
-function updateStudioInstrumentLabel() {
-  const name = getInstrumentDefinition(state.instrument).name;
-  document.getElementById("studioCurrentInstrument").textContent = name;
-  document.getElementById("studioOpenInstruments").textContent = name + " · 换音色";
+  const count=MeldWorkspaceUI.controls.renderStudioCards(els.instrumentCards,items,state.instrument,query,id=>selectInstrument(id,true));
+  MeldWorkspaceUI.setStudioCapture({instrumentName:getInstrumentDefinition(state.instrument).name,instrumentEmpty:count===0});
 }
 
 function selectInstrument(id, announce = false) {
   if(grandPianoBank.preview)stopMelodyPlayback();
   state.instrument = id;
-  updateStudioInstrumentLabel();
+  renderInstruments();
   renderGrandPianoStatus();
-  filterStudioInstruments();
-  document.querySelectorAll("[data-instrument]").forEach((button) => {
-    const active = button.dataset.instrument === id;
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-selected", String(active));
-    button.setAttribute("aria-pressed", String(active));
-  });
 
   if (state.isPlaying) {
     stopMelodyPlayback(false);
@@ -830,7 +700,7 @@ function selectInstrument(id, announce = false) {
 
 function renderMyPatches() {
   if (!els.myPatchGrid) return;
-  els.myPatchEmpty.hidden = customPatches.length > 0;
+  MeldWorkspaceUI.setLabControls({hasPatches:customPatches.length>0});
   const items=customPatches.map(patch=>{
     const base=getInstrumentDefinition('custom:'+patch.id);
     return {id:patch.id,name:patch.name,baseName:base.name,color:base.color,active:labState.presetName===patch.name,
@@ -846,7 +716,7 @@ function renderMyPatches() {
     syncLabControls();
     renderLabPresets();
     saveLabSettings();
-    els.labStatusText.textContent='已载入我的音色「'+patch.name+'」';
+    MeldWorkspaceUI.setSourceFeedback({lab:'已载入我的音色「'+patch.name+'」'});
   },askDeletePatch);
 }
 
@@ -922,30 +792,13 @@ function openDeleteProjectDialog(projectId) {
   MeldWorkspaceUI.openConfirmation(els.deleteDialog,{
     title:'移除这首作品？',
     copy:`「${project.title}」会从${cloudEnabled&&cloudSession?'你的云端作品库':'当前浏览器'}中删除，此操作无法撤销。`,
-    confirm:()=>{
-      els.deleteConfirmBtn=els.deleteDialog.querySelector('#deleteConfirmBtn');
-      return confirmDeleteProject();
-    },
+    confirm:confirmDeleteProject,
     cancel:()=>{if(pendingDeleteProjectId===projectId)pendingDeleteProjectId=null;},
   });
 }
-function createLevelMeter() {
-  for (let i = 0; i < 24; i += 1) {
-    els.levelMeter.appendChild(document.createElement("i"));
-  }
-}
-
 function updateLevelMeter(rms) {
   currentRms = rms;
-  const bars = [...els.levelMeter.children];
-  bars.forEach((bar, index) => {
-    const wave = Math.abs(Math.sin(index * 1.47 + performance.now() * 0.009));
-    const energy = Math.min(1, rms * 26) * (0.4 + wave * 0.8);
-    const height = state.isRecording ? 3 + energy * 15 : 3;
-    bar.style.height = `${height}px`;
-    bar.style.background =
-      energy > 0.65 ? "var(--ui-accent-hover)" : energy > 0.2 ? "var(--ui-accent)" : "var(--ui-line)";
-  });
+  MeldWorkspaceUI.setStudioCapture({meter:Math.min(1,rms*26),meterPhase:rms ? performance.now()*.009 : 0});
 }
 
 function calculateRms(buffer) {
@@ -1028,7 +881,7 @@ function acceptLivePitch(pitch, now, rms) {
     smoothedPitch = null;
     pendingDisplayMidi = null;
     currentPitch = null;
-    els.liveNote.classList.remove("visible");
+    MeldWorkspaceUI.setStudioCapture({liveVisible:false});
     return;
   }
 
@@ -1042,18 +895,22 @@ function acceptLivePitch(pitch, now, rms) {
   const data = frequencyToPitchData(frequency, pitch.confidence);
   currentPitch = data;
   const note = noteNameFromMidi(data.midi);
-  els.noteName.textContent = note.name;
-  els.noteOctave.textContent = note.octave;
-  els.noteCents.textContent =
-    Math.abs(data.cents) <= 8 ? "音准稳定" : `${data.cents > 0 ? "+" : ""}${data.cents} cents`;
-  els.liveNote.classList.add("visible");
+  MeldWorkspaceUI.setStudioCapture({noteName:note.name, noteOctave:String(note.octave), noteCents:Math.abs(data.cents) <= 8 ? "音准稳定" : `${data.cents > 0 ? "+" : ""}${data.cents} cents`, liveVisible:true});
 }
 
 function startLiveFrameLoop() {
   cancelAnimationFrame(animationFrame);
   const loop = () => {
-    if(studioRecordRaw)els.recordTime.textContent=formatTime((performance.now()-recordStartedAt)/1000,true);
-    else processLiveAudio();
+    if(studioRecordRaw){
+      const elapsed=(performance.now()-recordStartedAt)/1000;
+      if(analyser&&elapsed-lastLiveDetection>=.03){
+        lastLiveDetection=elapsed;
+        const buffer=livePitchBuffer?.length===analyser.fftSize?livePitchBuffer:(livePitchBuffer=new Float32Array(analyser.fftSize));
+        analyser.getFloatTimeDomainData(buffer);
+        updateLevelMeter(calculateRms(buffer));
+        MeldWorkspaceUI.setStudioCapture({recordTime:formatTime(elapsed,true)});
+      }
+    }else processLiveAudio();
     animationFrame = requestAnimationFrame(loop);
   };
   animationFrame = requestAnimationFrame(loop);
@@ -1066,9 +923,11 @@ function stopLiveFrameLoop() {
 
 let studioRecordRaw = false;
 
+let studioAudioInputsRequest=0;
 async function refreshStudioAudioInputs(requestPermission=false) {
   const devices = navigator.mediaDevices;
   if (!devices?.enumerateDevices) return;
+  const request=++studioAudioInputsRequest;
   let permissionStream;
   try {
     let inputs = (await devices.enumerateDevices()).filter(device=>device.kind==="audioinput");
@@ -1076,10 +935,12 @@ async function refreshStudioAudioInputs(requestPermission=false) {
       permissionStream = await devices.getUserMedia({audio:true});
       inputs = (await devices.enumerateDevices()).filter(device=>device.kind==="audioinput");
     }
-    const select = document.getElementById("studioAudioInput"), previous = select.value;
-    select.replaceChildren(new Option("系统默认输入",""),...inputs.filter(device=>device.deviceId&&device.deviceId!=="default").map((device,index)=>new Option(device.label||`音频输入 ${index+1}`,device.deviceId)));
-    if ([...select.options].some(option=>option.value===previous)) select.value=previous;
-    if(requestPermission)select.focus();
+    if(request!==studioAudioInputsRequest)return;
+    const previous=MeldWorkspaceUI.getStudioAudioDevice();
+    const options=inputs.filter(device=>device.deviceId&&device.deviceId!=="default")
+      .map((device,index)=>({id:device.deviceId,label:device.label||"音频输入 "+(index+1)}));
+    MeldWorkspaceUI.setStudioCapture({devices:options,audioDevice:options.some(device=>device.id===previous)?previous:""});
+    if(requestPermission&&state.currentView==="studio")document.getElementById("studioAudioInput").focus();
   }catch(error){
     if(requestPermission)showToast("无法读取音频输入，请检查浏览器权限和设备连接");
   }finally{permissionStream?.getTracks().forEach(track=>track.stop());}
@@ -1165,7 +1026,7 @@ async function startRecording() {
   try {
     const context = getAudioContext();
     await context.resume();
-    const input = document.getElementById("studioAudioInput").value;
+    const input = MeldWorkspaceUI.getStudioAudioDevice();
     studioRecordRaw = document.getElementById("studioRawRecording").checked;
     microphoneStream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -1223,19 +1084,10 @@ async function startRecording() {
     recordStartedAt = performance.now();
     setStep(1);
 
-    els.recordBtn.classList.add("is-recording");
-    els.recordBtn.setAttribute("aria-label", "停止录音");
-    els.recordZone.classList.add("is-recording");
+    MeldWorkspaceUI.setStudioCapture({captureRecording:true});
     renderRecognitionControls();
-    els.recordLabel.textContent = "正在聆听 · 点击结束";
-    els.liveStatus.classList.add("is-recording");
-    els.stageStateText.textContent = "实时聆听";
-    els.stageDetail.textContent = studioRecordRaw ? "正在录制原声" : mediaRecorder ? "音高识别中" : "音高识别中 · 本次仅保留旋律";
-    els.canvasEmpty.classList.add("hidden");
-    els.liveNote.classList.add("visible");
-    els.analysisStatus.textContent = "正在聆听";
-    els.analysisStatus.classList.remove("ready");
-    els.exportBtn.disabled = true;
+    MeldWorkspaceUI.setStudioCapture({recordLabel:"正在聆听 · 点击结束", stageStateText:"实时聆听", stageDetail:studioRecordRaw ? "正在录制原声" : mediaRecorder ? "音高识别中" : "音高识别中 · 本次仅保留旋律", canvasEmpty:false, liveVisible:true, analysisStatus:"正在聆听", analysisReady:false});
+    MeldWorkspaceUI.setStudioControls({canExport:false});
     drawVisualizer(0);
     startLiveFrameLoop();
   } catch (error) {
@@ -1243,8 +1095,7 @@ async function startRecording() {
     stopMicrophone();
     const denied = error?.name === "NotAllowedError" || error?.name === "PermissionDeniedError";
     showToast(denied ? "需要麦克风权限才能捕捉旋律" : "无法启动麦克风，请检查设备或改用上传");
-    els.recordLabel.textContent = "点击开始哼唱";
-    els.stageStateText.textContent = "准备录音";
+    MeldWorkspaceUI.setStudioCapture({recordLabel:"点击开始哼唱", stageStateText:"准备录音"});
   } finally {
     isRequestingMicrophone = false;
   }
@@ -1259,15 +1110,9 @@ function stopRecording() {
   renderRecognitionControls();
   stopLiveFrameLoop();
   livePitchGeneration++;livePitchBusy=false;
-  els.recordBtn.classList.remove("is-recording");
-  els.recordBtn.setAttribute("aria-label", "开始录音");
-  els.recordZone.classList.remove("is-recording");
-  els.recordLabel.textContent = "正在处理这段旋律";
-  els.liveStatus.classList.remove("is-recording");
-  els.stageStateText.textContent = "正在分析";
-  els.analysisStatus.textContent = "分析中";
+  MeldWorkspaceUI.setStudioCapture({captureRecording:false, recordLabel:"正在处理这段旋律", stageStateText:"正在分析", analysisStatus:"分析中"});
   updateLevelMeter(0);
-  els.noteCents.textContent = "处理中";
+  MeldWorkspaceUI.setStudioCapture({noteCents:"处理中"});
   setStep(2);
 
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
@@ -1284,9 +1129,7 @@ function setStudioRecordingSource(blob,recovered=false){
   state.sourceName="录音 "+new Date().toLocaleString("zh-CN",{hour12:false});
   state.sourceType="record";
   els.sourceAudio.src=state.audioUrl;
-  els.sourceFileName.textContent=state.sourceName;
-  els.sourceFileMeta.textContent=recovered?"原声录音 · PCM 恢复版":"原声录音";
-  els.sourcePlayer.classList.add("visible");
+  MeldWorkspaceUI.setStudioCapture({sourceFileName:state.sourceName, sourceFileMeta:recovered?"原声录音 · PCM 恢复版":"原声录音", sourceVisible:true});
 }
 
 async function finalizeRecording() {
@@ -1301,7 +1144,7 @@ async function finalizeRecording() {
   syncMaterialCaptureState();
   state.isAnalyzing = true;
   renderRecognitionControls();
-  els.recordBtn.disabled = true;
+  MeldWorkspaceUI.setStudioCapture({recordDisabled:true});
   try {
     let decoded = null;
     if (state.audioBlob?.size) {
@@ -1320,12 +1163,9 @@ async function finalizeRecording() {
     }
   } finally {
     state.isAnalyzing = false;
-    els.recordBtn.disabled = false;
+    MeldWorkspaceUI.setStudioCapture({recordDisabled:false});
     if(studioRecordRaw){
-      els.recordLabel.textContent="点击开始录音";
-      els.stageStateText.textContent=state.audioBlob?.size?"原声录音已就绪":"本次未取得音频";
-      els.stageDetail.textContent=state.audioBlob?.size?"可试听、保存或下载原声":"请检查输入设备";
-      els.analysisStatus.textContent="仅录原声";
+      MeldWorkspaceUI.setStudioCapture({recordLabel:"点击开始录音", stageStateText:state.audioBlob?.size?"原声录音已就绪":"本次未取得音频", stageDetail:state.audioBlob?.size?"可试听、保存或下载原声":"请检查输入设备", analysisStatus:"仅录原声"});
       syncMaterialCaptureState();
     }
     syncStudioActionState();
@@ -1381,47 +1221,26 @@ function clearSessionData(fullReset = true, preserveArrangement = false) {
     arrangement.duration = 12; arrangement.playhead = 0;
     try { localStorage.removeItem(arrangementStorageKey()); } catch {}
   }
-  els.playBtn.disabled = true;
+  MeldWorkspaceUI.setStudioCapture({canPlay:!(true)});
   syncStudioActionState();
-  els.playLabel.textContent = "试听旋律";
-  els.playSubLabel.textContent = "先录入一段哼唱";
-  els.canvasEmpty.classList.remove("hidden");
-  els.liveNote.classList.remove("visible");
-  els.noteName.textContent = "—";
-  els.noteOctave.textContent = "";
-  els.noteCents.textContent = "等待音高";
-  els.stageStateText.textContent = "准备录音";
-  els.stageDetail.textContent = "尚无旋律片段";
-  els.durationLabel.textContent = "00:08";
-  els.recordLabel.textContent = "点击开始哼唱";
+  MeldWorkspaceUI.setStudioCapture({playLabel:"试听旋律", playSubLabel:"先录入一段哼唱", canvasEmpty:true, liveVisible:false, noteName:"—", noteOctave:"", noteCents:"等待音高", stageStateText:"准备录音", stageDetail:"尚无旋律片段"});
+  MeldWorkspaceUI.setStudioCapture({durationLabel:"00:08"});
+  MeldWorkspaceUI.setStudioCapture({recordLabel:"点击开始哼唱"});
   resetSteps();
   if (fullReset) {
     if (state.audioUrl) URL.revokeObjectURL(state.audioUrl);
     state.audioUrl = null;
     els.sourceAudio.removeAttribute("src");
-    els.sourcePlayer.classList.remove("visible");
+    MeldWorkspaceUI.setStudioCapture({sourceVisible:false});
     resetAnalysis();
   }
   drawVisualizer(0);
 }
 
 function resetAnalysis() {
-  els.headerKey.textContent = "等待哼唱";
-  els.headerKeyNote.textContent = "音高识别后自动填入";
-  els.keyConfidenceDial.style.background = "conic-gradient(var(--accent) 0deg, rgba(18, 22, 21, 0.1) 0deg)";
-  els.keyName.textContent = "—";
-  els.scaleName.textContent = "调性与音阶将在这里出现";
-  els.keyFriendly.textContent = "唱得越稳定，识别越准确";
+  MeldWorkspaceUI.resetStudioAnalysis();
   MeldWorkspaceUI.controls.renderStudioHarmony(els.scaleNotes, [], false, previewStudioHarmony);
   MeldWorkspaceUI.controls.renderStudioHarmony(els.canvasScaleRail, [], true, previewStudioHarmony);
-  els.canvasScaleRail.classList.remove("visible");
-  els.noteCount.textContent = "0";
-  els.rangeStat.textContent = "—";
-  els.confidenceStat.textContent = "—";
-  document.getElementById("keyConfidenceLabel").textContent = "可信度";
-  els.relatedKey.textContent = "等待旋律";
-  els.analysisStatus.textContent = "等待分析";
-  els.analysisStatus.classList.remove("ready");
 }
 
 function encodeAudioWav(audioBuffer) {
@@ -1592,13 +1411,9 @@ async function handleAudioUpload(file) {
   state.isAnalyzing = true;
   state.sourceName = file.name;
   state.sourceType = "upload";
-  els.sourceFileName.textContent = file.name;
+  MeldWorkspaceUI.setStudioCapture({sourceFileName:file.name});
   renderRecognitionControls();
-  els.recordLabel.textContent = isVideo ? "正在提取视频音轨" : "正在分析音频";
-  els.stageStateText.textContent = "正在读取";
-  els.stageDetail.textContent = file.name;
-  els.canvasEmpty.classList.add("hidden");
-  els.analysisStatus.textContent = "分析中";
+  MeldWorkspaceUI.setStudioCapture({recordLabel:isVideo ? "正在提取视频音轨" : "正在分析音频", stageStateText:"正在读取", stageDetail:file.name, canvasEmpty:false, analysisStatus:"分析中"});
   setStep(1);
 
   try {
@@ -1607,25 +1422,23 @@ async function handleAudioUpload(file) {
     state.audioBlob = isVideo ? encodeAudioWav(audioBuffer) : file;
     state.audioUrl = URL.createObjectURL(state.audioBlob);
     els.sourceAudio.src = state.audioUrl;
-    els.sourcePlayer.classList.add("visible");
+    MeldWorkspaceUI.setStudioCapture({sourceVisible:true});
     if (audioBuffer.duration > 45) {
       showToast("音频较长，本次会分析前 45 秒");
     }
     state.audioBuffer = audioBuffer;
     state.duration = Math.min(45, audioBuffer.duration);
     const sourceLabel = isVideo ? "视频音轨 · " : "";
-    els.sourceFileMeta.textContent = `${sourceLabel}${formatTime(audioBuffer.duration)} · ${Math.round(audioBuffer.sampleRate / 1000)} kHz`;
+    MeldWorkspaceUI.setStudioCapture({sourceFileMeta:`${sourceLabel}${formatTime(audioBuffer.duration)} · ${Math.round(audioBuffer.sampleRate / 1000)} kHz`});
     const recognized = await analyzeAudioBuffer(audioBuffer);
     if (isVideo && !recognized) {
-      els.sourceFileMeta.textContent += " · 音轨已提取，未识别到清晰旋律";
+      MeldWorkspaceUI.setStudioCapture(view=>({sourceFileMeta:view.sourceFileMeta+" · 音轨已提取，未识别到清晰旋律"}));
     }
   } catch (error) {
     console.error(error);
     state.isAnalyzing = false;
     syncMaterialCaptureState();
-    els.recordLabel.textContent = "点击开始哼唱";
-    els.stageStateText.textContent = "读取失败";
-    els.analysisStatus.textContent = "无法解析";
+    MeldWorkspaceUI.setStudioCapture({recordLabel:"点击开始哼唱", stageStateText:"读取失败", analysisStatus:"无法解析"});
     showToast(isVideo && !state.audioBlob
       ? "当前浏览器无法解码此视频的音轨，可改为导入 M4A 或 WAV"
       : "无法分析音频，请尝试 M4A、WAV 或 MP3 格式");
@@ -1675,9 +1488,7 @@ async function analyzeAudioBuffer(audioBuffer, sourceType = 'upload', manualKey 
   if (voiced < 3 && profileId === 'vocal') {
     state.isAnalyzing = false;
     syncMaterialCaptureState();
-    els.recordLabel.textContent = '点击重新哼唱';
-    els.stageStateText.textContent = '未识别到主旋律';
-    els.analysisStatus.textContent = '未识别';
+    MeldWorkspaceUI.setStudioCapture({recordLabel:'点击重新哼唱', stageStateText:'未识别到主旋律', analysisStatus:'未识别'});
     showToast('没有找到清晰的单音旋律，请尝试清唱或减小背景音乐');
     return false;
   }
@@ -1781,10 +1592,7 @@ async function analyzeSamples(rawSamples, duration, sourceType, manualKey = null
   state.isAnalyzing = true;
   state.samples = stabilizePitchSamples(rawSamples);
   state.duration = Math.max(1, duration || rawSamples[rawSamples.length - 1]?.t + 0.4 || 8);
-  els.liveNote.classList.remove("visible");
-  els.stageStateText.textContent = "正在分析";
-  els.recordLabel.textContent = "正在整理旋律";
-  els.noteCents.textContent = "处理中";
+  MeldWorkspaceUI.setStudioCapture({liveVisible:false, stageStateText:"正在分析", recordLabel:"正在整理旋律", noteCents:"处理中"});
   setStep(2);
   await new Promise((resolve) => setTimeout(resolve, 80));
 
@@ -1799,9 +1607,7 @@ async function analyzeSamples(rawSamples, duration, sourceType, manualKey = null
   if ((!notes.length || !key) && !result.rhythmHits.length) {
     state.isAnalyzing = false;
     syncMaterialCaptureState();
-    els.recordLabel.textContent = "点击重新哼唱";
-    els.stageStateText.textContent = "未识别到稳定音高";
-    els.analysisStatus.textContent = "未识别";
+    MeldWorkspaceUI.setStudioCapture({recordLabel:"点击重新哼唱", stageStateText:"未识别到稳定音高", analysisStatus:"未识别"});
     showToast("未找到清晰的旋律，请尝试清唱或减小背景音乐");
     resetSteps();
     drawVisualizer(0);
@@ -1819,26 +1625,13 @@ async function analyzeSamples(rawSamples, duration, sourceType, manualKey = null
   state.duration = Math.max(duration || 0, ...notes.map(n => n.start + n.duration + .35), ...state.rhythmHits.map(h => h.start + h.duration + .35));
   if(key) updateAnalysisUI(key, notes, state.duration); else resetAnalysis();
   setStep(3);
-  [...els.processingSteps.children].forEach((item, index) => {
-    item.classList.toggle("done", index <= 2);
-    item.classList.remove("active");
-  });
-  els.recordLabel.textContent = "点击重新哼唱";
-  els.stageStateText.textContent = sourceType === "demo" ? "示例已载入" : "旋律已识别";
-  els.stageDetail.textContent = `${notes.length} 个音符 · ${formatTime(state.duration)}`;
-  els.noteCents.textContent = "分析完成";
-  els.playBtn.disabled = !notes.length;
+  MeldWorkspaceUI.setStudioCapture({recordLabel:"点击重新哼唱", stageStateText:sourceType === "demo" ? "示例已载入" : "旋律已识别", stageDetail:`${notes.length} 个音符 · ${formatTime(state.duration)}`, noteCents:"分析完成", canPlay:!(!notes.length)});
   syncStudioActionState();
-  els.playLabel.textContent = `用${getInstrumentDefinition(state.instrument).name}试听`;
-  els.playSubLabel.textContent = key ? `${getKeyLabel(key)} · 点击播放` : "先为节奏标记补充音高";
-  els.analysisStatus.textContent = ["分析完成",key?.manual&&"保留手动调性",reducedToMonophonic&&"已整理为单音旋律"].filter(Boolean).join(" · ");
-  els.analysisStatus.classList.add("ready");
-  els.canvasEmpty.classList.add("hidden");
+  MeldWorkspaceUI.setStudioCapture({playLabel:`用${getInstrumentDefinition(state.instrument).name}试听`, playSubLabel:key ? `${getKeyLabel(key)} · 点击播放` : "先为节奏标记补充音高", analysisStatus:["分析完成",key?.manual&&"保留手动调性",reducedToMonophonic&&"已整理为单音旋律"].filter(Boolean).join(" · "), analysisReady:true, canvasEmpty:false});
   if (sourceType === "upload") {
-    els.recordLabel.textContent = "音频已分析";
-    els.sourcePlayer.classList.add("visible");
+    MeldWorkspaceUI.setStudioCapture({recordLabel:"音频已分析", sourceVisible:true});
   }
-  if(!notes.length){els.stageStateText.textContent='已识别闷音节奏';els.stageDetail.textContent=`${state.rhythmHits.length} 个起音待补音高`;els.analysisStatus.textContent='节奏已识别 · 音高待指定';}
+  if(!notes.length){MeldWorkspaceUI.setStudioCapture({stageStateText:'已识别闷音节奏', stageDetail:`${state.rhythmHits.length} 个起音待补音高`, analysisStatus:'节奏已识别 · 音高待指定'});}
   renderRecognitionControls();
   drawVisualizer(0);
   return true;
@@ -1871,17 +1664,6 @@ function updateAnalysisUI(key, notes, duration) {
   const high = noteNameFromMidi(notes.length ? Math.max(...notes.map((note) => note.midi)) : 60);
   const confidencePercent = key.manual ? 0 : Math.round((key.confidence || 0) * 100);
 
-  els.headerKey.textContent = keyShort;
-  els.headerKeyNote.textContent = `${keyLabel} · ${
-    key.mode === "major" ? "明亮自然音阶" : "内敛自然小调"
-  }`;
-  els.keyConfidenceDial.style.background =
-    `conic-gradient(var(--accent) ${confidencePercent * 3.6}deg, rgba(18, 22, 21, 0.1) 0deg)`;
-  els.keyName.textContent = keyShort;
-  els.scaleName.textContent =
-    `${key.mode === "major" ? "自然大调音阶" : "自然小调音阶"} · ${scale.join("  ")}`;
-  els.keyFriendly.textContent =
-    key.mode === "major" ? "适合明亮、叙事感的编曲" : "适合流动、情绪化的编曲";
   const editorHarmony = MeldPianoRollCore.harmonyData(key);
   const harmonyItems = scaleData.map(note => ({
     ...note, detected: usedPitchClasses.has(note.pitchClass),
@@ -1889,17 +1671,26 @@ function updateAnalysisUI(key, notes, duration) {
   }));
   MeldWorkspaceUI.controls.renderStudioHarmony(els.scaleNotes, harmonyItems, false, previewStudioHarmony);
   MeldWorkspaceUI.controls.renderStudioHarmony(els.canvasScaleRail, harmonyItems, true, previewStudioHarmony);
-  els.canvasScaleRail.classList.add("visible");
-  els.noteCount.textContent = String(notes.length);
-  els.rangeStat.textContent = `${low.name}${low.octave}–${high.name}${high.octave}`;
-  els.confidenceStat.textContent = key.manual ? "手动" : `${confidencePercent}%`;
-  document.getElementById("keyConfidenceLabel").textContent = key.manual ? "调性来源" : "可信度";
-  els.relatedKey.textContent =
-    `${getKeyLabel(key.related, usesFlatSpelling(key.related))} · 关系调`;
-  els.durationLabel.textContent = formatTime(Math.max(8, duration));
+  MeldWorkspaceUI.setStudioCapture({
+    headerKey: keyShort,
+    headerKeyNote: `${keyLabel} · ${
+      key.mode === "major" ? "明亮自然音阶" : "内敛自然小调"
+    }`,
+    keyName: keyShort,
+    scaleName: `${key.mode === "major" ? "自然大调音阶" : "自然小调音阶"} · ${scale.join("  ")}`,
+    keyFriendly: key.mode === "major" ? "适合明亮、叙事感的编曲" : "适合流动、情绪化的编曲",
+    noteCount: String(notes.length),
+    rangeStat: `${low.name}${low.octave}–${high.name}${high.octave}`,
+    confidenceStat: key.manual ? "手动" : `${confidencePercent}%`,
+    relatedKey: `${getKeyLabel(key.related, usesFlatSpelling(key.related))} · 关系调`,
+    durationLabel: formatTime(Math.max(8, duration)),
+    keyConfidenceLabel: key.manual ? "调性来源" : "可信度",
+    confidenceAngle: confidencePercent * 3.6,
+    harmonyVisible: true,
+  });
 }
 
-async function previewStudioHarmony(degree,chord,button){
+async function previewStudioHarmony(degree,chord){
   const key=state.key;
   const harmony=key&&MeldPianoRollCore.harmonyData(key);
   if(!harmony||!Number.isInteger(degree)||degree<0||degree>=harmony.scale.length||state.isRecording||state.isAnalyzing)return;
@@ -1917,27 +1708,19 @@ async function previewStudioHarmony(degree,chord,button){
       const midi=60+harmony.tonic+harmony.scale[index%7]+12*Math.floor(index/7);
       scheduleInstrumentNote("piano",midi,when,chord ? .65 : .42,chord ? .56 : .8);
     });
-    button.classList.add("auditioning");
-    setTimeout(()=>button.classList.remove("auditioning"),650);
+    MeldWorkspaceUI.setStudioAudition(degree,chord);
   }catch(error){
     if(token===state.melodyLoadToken)showToast("无法试听，请重试："+error.message);
   }
 }
 
 function highlightActiveScaleNote(midi) {
-  document.querySelectorAll("[data-pitch-class].active").forEach((note) => {
-    note.classList.remove("active");
-  });
-  if (midi === null || midi === undefined) return;
-  const pitchClass = ((Math.round(midi) % 12) + 12) % 12;
-  document
-    .querySelectorAll(`[data-pitch-class="${pitchClass}"]`)
-    .forEach((note) => note.classList.add("active"));
+  MeldWorkspaceUI.setStudioCapture({activePitch:midi==null?null:((Math.round(midi)%12)+12)%12});
 }
 
 function createDemoData() {
   clearSessionData(false, true);
-  const bpm = Number(els.tempoInput.value) || 84;
+  const bpm = MeldWorkspaceUI.getStudioTempo();
   const beat = 60 / bpm;
   const demoNotes = [
     [62, 0, 1],
@@ -1993,24 +1776,12 @@ function createDemoData() {
   };
   state.sourceName = "示例旋律 · D 小调";
   state.sourceType = "demo";
-  els.sourcePlayer.classList.remove("visible");
-  els.canvasEmpty.classList.add("hidden");
-  els.liveNote.classList.remove("visible");
+  MeldWorkspaceUI.setStudioCapture({sourceVisible:false, canvasEmpty:false, liveVisible:false});
   updateAnalysisUI(state.key, demoNotes, state.duration);
   setStep(3);
-  [...els.processingSteps.children].forEach((item, index) => {
-    item.classList.toggle("done", index <= 2);
-    item.classList.remove("active");
-  });
-  els.recordLabel.textContent = "点击开始哼唱";
-  els.stageStateText.textContent = "示例已载入";
-  els.stageDetail.textContent = `${demoNotes.length} 个音符 · ${formatTime(state.duration)}`;
-  els.playBtn.disabled = false;
+  MeldWorkspaceUI.setStudioCapture({recordLabel:"点击开始哼唱", stageStateText:"示例已载入", stageDetail:`${demoNotes.length} 个音符 · ${formatTime(state.duration)}`, canPlay:!(false)});
   syncStudioActionState();
-  els.playLabel.textContent = `用${getInstrumentDefinition(state.instrument).name}试听`;
-  els.playSubLabel.textContent = "D 小调 · 点击播放";
-  els.analysisStatus.textContent = "分析完成";
-  els.analysisStatus.classList.add("ready");
+  MeldWorkspaceUI.setStudioCapture({playLabel:`用${getInstrumentDefinition(state.instrument).name}试听`, playSubLabel:"D 小调 · 点击播放", analysisStatus:"分析完成", analysisReady:true});
   drawVisualizer(0);
   window.setTimeout(() => playMelody(0), 160);
 }
@@ -2407,12 +2178,11 @@ function drawWaveform(ctx, pad, plotWidth, plotHeight, visibleDuration, playhead
 }
 
 function updateRecordingUI(elapsed) {
-  els.recordTime.textContent = formatTime(elapsed, true);
-  els.stageDetail.textContent = `已捕捉 ${state.samples.filter((s) => s.midi !== null).length} 个音高点`;
-  els.durationLabel.textContent = formatTime(Math.max(8, elapsed));
+  MeldWorkspaceUI.setStudioCapture({recordTime:formatTime(elapsed, true), stageDetail:`已捕捉 ${state.samples.filter((s) => s.midi !== null).length} 个音高点`});
+  MeldWorkspaceUI.setStudioCapture({durationLabel:formatTime(Math.max(8, elapsed))});
   if (Math.floor(elapsed * 2) % 2 === 0 && currentPitch) {
     const note = noteNameFromMidi(currentPitch.midi);
-    els.stageStateText.textContent = `${note.name}${note.octave} · 实时音高`;
+    MeldWorkspaceUI.setStudioCapture({stageStateText:`${note.name}${note.octave} · 实时音高`});
   }
 }
 
@@ -2428,16 +2198,13 @@ async function playMelody(offset = 0) {
   if (token!==state.melodyLoadToken||instrument!==state.instrument||notes!==state.notes) return;
   const definition=getInstrumentDefinition(instrument),base=definition.baseInstrument||definition.id;
   if (!sampledInstrumentReady(base,context)) {
-    els.playLabel.textContent="正在准备真实乐器采样…";
+    MeldWorkspaceUI.setStudioCapture({playLabel:"正在准备真实乐器采样…"});
     try { await prepareSampledInstrument(base,context); } catch(error) { showToast(error.message);return; }
     if(token!==state.melodyLoadToken||instrument!==state.instrument||notes!==state.notes)return;
   }
   state.isPlaying = true;
   state.playStartedAt = context.currentTime - offset;
-  els.playBtn.classList.add("is-playing");
-  els.playBtn.setAttribute("aria-label", "暂停旋律");
-  els.playLabel.textContent = "正在演奏";
-  els.playSubLabel.textContent = `${getKeyLabel(state.key)} · ${getInstrumentDefinition(state.instrument).name}`;
+  MeldWorkspaceUI.setStudioCapture({melodyPlaying:true, playLabel:"正在演奏", playSubLabel:`${getKeyLabel(state.key)} · ${getInstrumentDefinition(state.instrument).name}`});
 
   const now = context.currentTime + 0.05;
   state.notes.forEach((note) => {
@@ -2494,12 +2261,10 @@ function stopMelodyPlayback(resetUI = true) {
   state.playNodes = [];
   if (resetUI) {
     highlightActiveScaleNote(null);
-    els.playBtn.classList.remove("is-playing");
-    els.playBtn.setAttribute("aria-label", "播放旋律");
+    MeldWorkspaceUI.setStudioCapture({melodyPlaying:false});
     if (state.notes.length) {
       const instrument = getInstrumentDefinition(state.instrument);
-      els.playLabel.textContent = `用${instrument.name}试听`;
-      els.playSubLabel.textContent = state.key ? `${getKeyLabel(state.key)} · 点击播放` : "点击播放";
+      MeldWorkspaceUI.setStudioCapture({playLabel:`用${instrument.name}试听`, playSubLabel:state.key ? `${getKeyLabel(state.key)} · 点击播放` : "点击播放"});
     }
     drawVisualizer(0);
   }
@@ -2748,14 +2513,10 @@ function scheduleMetronomeClick(when, accent = false) {
   const [oscillator, gain] = playMetronomeClick(context, context.destination, when, accent);
   metronomeNodes.push(oscillator, gain);
   window.setTimeout(() => {
-    [els.metronomeBtn, els.arrangeMetronomeBtn].forEach((button) => {
-      button.classList.add("beat-pulse");
-      if (accent) button.classList.add("accent-beat");
-    });
+    if (!state.metronome) return;
+    MeldWorkspaceUI.viewState.updateTransport({beat: accent ? "accent" : "beat"});
     window.setTimeout(() => {
-      [els.metronomeBtn, els.arrangeMetronomeBtn].forEach((button) => {
-        button.classList.remove("beat-pulse", "accent-beat");
-      });
+      MeldWorkspaceUI.viewState.updateTransport({beat: ""});
     }, 105);
   }, Math.max(0, (when - context.currentTime) * 1000));
   window.setTimeout(() => {
@@ -2774,8 +2535,8 @@ function scheduleMetronomeAhead() {
   const context = getAudioContext();
   const bpm =
     state.currentView === "arrangement"
-      ? Math.max(50, Math.min(160, Number(els.arrangementTempoInput.value) || 84))
-      : Math.max(50, Math.min(160, Number(els.tempoInput.value) || 84));
+      ? arrangement.bpm
+      : MeldWorkspaceUI.getStudioTempo();
   const interval = 60 / bpm;
   while (metronomeNext < context.currentTime + 0.14) {
     scheduleMetronomeClick(metronomeNext, metronomeBeat % 4 === 0);
@@ -2792,8 +2553,7 @@ function startMetronome() {
   metronomeNext = context.currentTime + 0.035;
   scheduleMetronomeAhead();
   metronomeTimer = window.setInterval(scheduleMetronomeAhead, 25);
-  els.metronomeBtn.setAttribute("aria-pressed", "true");
-  els.arrangeMetronomeBtn.setAttribute("aria-pressed", "true");
+  MeldWorkspaceUI.viewState.updateTransport({metronome: true});
 }
 
 function stopMetronome() {
@@ -2810,8 +2570,7 @@ function stopMetronome() {
     }
   });
   metronomeNodes = [];
-  els.metronomeBtn.setAttribute("aria-pressed", "false");
-  els.arrangeMetronomeBtn.setAttribute("aria-pressed", "false");
+  MeldWorkspaceUI.viewState.updateTransport({metronome: false, beat: ""});
 }
 
 function toggleMetronome() {
@@ -2833,8 +2592,7 @@ function toggleSourcePlayback() {
   }
   stopMelodyPlayback();
   state.isPreviewingSource = true;
-  els.sourcePlayBtn.setAttribute("aria-label", "暂停原始人声");
-  els.sourcePlayBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3h2v10H5zm4 0h2v10H9z"/></svg>';
+  MeldWorkspaceUI.viewState.setSourcePlaying(true);
   els.sourceAudio.play().catch(() => {
     stopSourcePlayback();
     showToast("无法播放这段原始音频");
@@ -2846,8 +2604,7 @@ function stopSourcePlayback() {
   els.sourceAudio.pause();
   els.sourceAudio.currentTime = 0;
   state.isPreviewingSource = false;
-  els.sourcePlayBtn.setAttribute("aria-label", "播放原始人声");
-  els.sourcePlayBtn.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5 3 8 5-8 5V3Z"/></svg>';
+  MeldWorkspaceUI.viewState.setSourcePlaying(false);
 }
 
 function removeSource() {
@@ -2855,7 +2612,7 @@ function removeSource() {
   if (state.isRecording) stopRecording();
   clearSessionData(true, true);
   state.audioUrl = null;
-  els.sourcePlayer.classList.remove("visible");
+  MeldWorkspaceUI.setStudioCapture({sourceVisible:false});
   showToast("已移除这段旋律");
 }
 
@@ -2863,7 +2620,7 @@ function createMidiFile() {
   if (!state.notes.length) return null;
   const ticksPerBeat = 480;
   const tempo = 500000;
-  const bpmScale = 84 / (Number(els.tempoInput.value) || 84);
+  const bpmScale = 84 / (MeldWorkspaceUI.getStudioTempo());
   const events = [];
 
   state.notes.forEach((note) => {
@@ -2891,7 +2648,7 @@ function createMidiFile() {
   };
   const pushText = (text) => [...text].map((char) => char.charCodeAt(0));
 
-  const melodyName = pushText("Melohum Melody");
+  const melodyName = pushText("Uh Hum Melody");
   track.push(0, 0xff, 0x03, melodyName.length, ...melodyName);
   track.push(0, 0xff, 0x51, 0x03, (tempo >> 16) & 0xff, (tempo >> 8) & 0xff, tempo & 0xff);
   let previousTick = 0;
@@ -2923,7 +2680,7 @@ function exportMidi() {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `Melohum-${state.key ? getKeyLabel(state.key) : "melody"}.mid`;
+  anchor.download = `Uh Hum-${state.key ? getKeyLabel(state.key) : "melody"}.mid`;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
   showToast("MIDI 已导出，可导入 DAW 继续编曲");
@@ -2999,8 +2756,10 @@ function formatProjectDate(timestamp, detailed = false) {
 
 function syncStudioActionState() {
   const hasMelody = state.notes.length > 0 || state.rhythmHits?.length > 0 || arrangement.tracks.some(MeldMaterialCore.hasContent);
-  els.saveProjectBtn.disabled = !hasMelody || Boolean(performanceInput.recording);
-  els.exportBtn.disabled = !state.notes.length;
+  MeldWorkspaceUI.setStudioControls({
+    canSave:hasMelody&&!performanceInput.recording,
+    canExport:Boolean(state.notes.length)&&!state.isRecording,
+  });
   syncMaterialCaptureState();
   renderRecognitionControls();
   queueBackendStudio();
@@ -3051,14 +2810,6 @@ function projectWave(project) {
   return {line,area};
 }
 
-function updateLibraryStats() {
-  const totalNotes = projects.reduce((sum, project) => sum + projectNoteCount(project), 0);
-  const latest = [...projects].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-  els.projectTotal.textContent = String(projects.length).padStart(2, "0");
-  els.projectNotesTotal.textContent = String(totalNotes).padStart(3, "0");
-  els.projectLatest.textContent = latest ? formatProjectDate(latest.updatedAt) : "—";
-}
-
 function getProjectPreviewPart(project) {
   if (project?.notes?.length) return project;
   return project?.arrangement?.find(track => !track.isDrum && track.notes?.length)
@@ -3066,11 +2817,7 @@ function getProjectPreviewPart(project) {
 }
 
 function updateProjectPreviewButtons() {
-  els.projectGrid.querySelectorAll('[data-project-action="preview"]').forEach(button => {
-    const active = button.closest("[data-project-id]").dataset.projectId === projectPreview?.id;
-    button.textContent = active ? (projectPreview.loading ? "取消载入" : "停止试听") : "试听音符";
-    button.setAttribute("aria-pressed", String(active));
-  });
+  MeldWorkspaceUI.viewState.setWorksPreview(projectPreview?.id ?? null, Boolean(projectPreview?.loading));
 }
 
 function stopProjectPreview() {
@@ -3146,8 +2893,8 @@ function runProjectAction(projectId, action) {
 }
 
 function renderProjects() {
-  updateLibraryStats();
-  const query = (els.projectSearch.value || "").trim().toLowerCase();
+  const {query:search,category:projectFilter}=MeldWorkspaceUI.controls.getProjectFilters();
+  const query=search.trim().toLowerCase();
   const filtered = [...projects]
     .filter((project) => {
       if (projectFilter === "major" && project.key?.mode !== "major") return false;
@@ -3168,7 +2915,16 @@ function renderProjects() {
     })
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
-  MeldWorkspaceUI.controls.renderWorks(els.projectGrid,filtered.map(project=>{
+  const latest = projects.reduce((current, project) =>
+    (project.updatedAt || 0) > (current?.updatedAt || 0) ? project : (current ?? project), null);
+  MeldWorkspaceUI.viewState.setWorksView({
+    total: projects.length,
+    notes: projects.reduce((sum, project) => sum + projectNoteCount(project), 0),
+    latest: latest ? formatProjectDate(latest.updatedAt) : "—",
+    hasResults: filtered.length > 0,
+    filteredOut: projects.length > 0 && filtered.length === 0,
+  });
+  MeldWorkspaceUI.controls.renderWorks(els.projectGridHost,filtered.map(project=>{
     const instrument=getInstrumentDefinition(project.instrument);
     return {id:project.id,title:project.title,memo:project.memo?.trim(),color:instrument.color,
       instrumentName:project.instrumentName||instrument.name,keyLabel:project.key?getKeyLabel(project.key):"未识别调性",
@@ -3176,15 +2932,7 @@ function renderProjects() {
       canPreview:Boolean(getProjectPreviewPart(project)),wave:projectWave(project)};
   }),runProjectAction);
 
-  els.projectEmpty.hidden = filtered.length > 0;
-  const filteredOut=projects.length>0&&!filtered.length;
-  els.projectEmpty.querySelector("h2").textContent=filteredOut?"没有匹配的作品":"暂无作品";
-  els.projectEmpty.querySelector("p").textContent=filteredOut?
-    "试试其他关键词，或清除调性筛选。":"录制一段哼唱或载入示例，识别完成后就能将它保存到这里。";
-  document.getElementById("projectClearFilter").hidden=!filteredOut;
-  els.projectGrid.hidden = filtered.length === 0;
   if (projectPreview && !filtered.some(project => project.id === projectPreview.id)) stopProjectPreview();
-  updateProjectPreviewButtons();
 }
 
 function hasProjectContent() {
@@ -3206,7 +2954,7 @@ function openProjectDialog(mode, projectId = null) {
   const summary=rename?'只修改作品名称与备注，不会改变已保存的旋律。':[
     template?.keyName||(state.key?getKeyLabel(state.key):'未识别调性'),
     `${isArrangement?arrangement.tracks.reduce((sum,track)=>sum+track.notes.length,0):state.notes.length} 个音符`,
-    instrument?.name||'钢琴',`${Number(els.tempoInput.value)||84} BPM`,
+    instrument?.name||'钢琴',`${MeldWorkspaceUI.getStudioTempo()} BPM`,
     cloudEnabled?'保存到云端账户':'保存在当前浏览器',
   ].join(' · ');
   MeldWorkspaceUI.openEditor(els.projectDialog,{
@@ -3266,7 +3014,7 @@ async function saveProjectForm(mode,projectId,title,memo) {
     instrumentName: selectedInstrument.name,
     instrumentBase: selectedInstrument.baseInstrument || selectedInstrument.id,
     instrumentPatch: templateLead?.instrumentPatch || getInstrumentPatch(state.instrument),
-    tempo: state.currentView === "arrangement" ? arrangement.bpm : Number(els.tempoInput.value) || 84,
+    tempo: state.currentView === "arrangement" ? arrangement.bpm : MeldWorkspaceUI.getStudioTempo(),
     duration: state.currentView === "arrangement" ? calculateArrangementDuration() * arrangement.baseBpm / arrangement.bpm : state.duration,
     openView: state.currentView,
     arrangementTemplate: arrangement.templateMeta || null,
@@ -3330,7 +3078,7 @@ function openSavedProject(projectId) {
   state.sourceName = project.title;
   state.sourceType = "project";
   state.demoMode = false;
-  els.tempoInput.value = String(Number(project.tempo) || 84);
+  MeldWorkspaceUI.setWorkspaceTempo("studio",Number(project.tempo) || 84);
   if (
     project.instrument?.startsWith("custom:") &&
     !customPatches.some((patch) => `custom:${patch.id}` === project.instrument) &&
@@ -3368,22 +3116,9 @@ function openSavedProject(projectId) {
   arrangement.duration = Math.max(12, state.duration);
   persistArrangement();
   if(state.key) updateAnalysisUI(state.key, state.notes, state.duration); else resetAnalysis();
-  els.playBtn.disabled = !state.notes.length;
+  MeldWorkspaceUI.setStudioCapture({canPlay:!(!state.notes.length)});
   setStep(3);
-  [...els.processingSteps.children].forEach((item, index) => {
-    item.classList.toggle("done", index <= 2);
-    item.classList.remove("active");
-  });
-  els.canvasEmpty.classList.add("hidden");
-  els.liveNote.classList.remove("visible");
-  els.playBtn.disabled = !state.notes.length;
-  els.playLabel.textContent = `用${getInstrumentDefinition(state.instrument).name}试听`;
-  els.playSubLabel.textContent = state.key ? `${getKeyLabel(state.key)} · 已从作品库打开` : "节奏已恢复 · 待补音高";
-  els.stageStateText.textContent = "作品已打开";
-  els.stageDetail.textContent = `${project.title} · ${state.notes.length} 个音符`;
-  els.analysisStatus.textContent = "已保存";
-  els.analysisStatus.classList.add("ready");
-  els.recordLabel.textContent = "点击重新哼唱";
+  MeldWorkspaceUI.setStudioCapture({canvasEmpty:false, liveVisible:false, canPlay:!(!state.notes.length), playLabel:`用${getInstrumentDefinition(state.instrument).name}试听`, playSubLabel:state.key ? `${getKeyLabel(state.key)} · 已从作品库打开` : "节奏已恢复 · 待补音高", stageStateText:"作品已打开", stageDetail:`${project.title} · ${state.notes.length} 个音符`, analysisStatus:"已保存", analysisReady:true, recordLabel:"点击重新哼唱"});
   syncStudioActionState();
   switchView(project.openView === "arrangement" || (!state.notes.length && !state.rhythmHits?.length) ? "arrangement" : "studio");
   if (state.notes.length || state.rhythmHits?.length) drawVisualizer(0);
@@ -3421,11 +3156,10 @@ function askDeleteProject(projectId) {
 async function confirmDeleteProject() {
   const deletedId = pendingDeleteProjectId;
   const deleted = projects.find(project => project.id === deletedId);
-  const confirmButton=els.deleteConfirmBtn;
-  if (!deleted || confirmButton.disabled) return;
+  if (!deleted || confirmDeleteProject.pending) return;
+  confirmDeleteProject.pending=true;
   const session = cloudSession;
   const useCloud = cloudEnabled && Boolean(session);
-  confirmButton.disabled = true;
   try {
     if (useCloud) await window.MeldCloud.deleteProject(deletedId);
     if (cloudSession !== session) return;
@@ -3451,52 +3185,48 @@ async function confirmDeleteProject() {
       showToast(`云端删除失败：${error.message}`);
     }
   } finally {
-    confirmButton.disabled = false;
+    confirmDeleteProject.pending=false;
   }
 }
 
 function updateCloudState(status = "signed-out") {
-  if (!els.cloudStatus) return;
-  window.MeldAdmin?.setVisible(cloudSession?.user?.isAdmin===true);
-  window.MeldInbox?.setAccount(window.MeldCloud?.provider==='sites'?cloudSession?.user?.id??null:null);
+  window.MeldAdmin?.setVisible(cloudSession?.user?.isAdmin === true);
+  window.MeldInbox?.setAccount(window.MeldCloud?.provider === "sites" ? cloudSession?.user?.id ?? null : null);
   if (!cloudEnabled) {
-    els.cloudStatus.className = "save-state cloud-unconfigured";
-    const fileMode=typeof location!=='undefined'&&location.protocol==='file:';
-    els.cloudStatus.innerHTML = fileMode?"<i></i> 离线文件模式":"<i></i> 云端未配置";
-    els.authBtn.textContent = fileMode?"说明":"配置";
-    els.authBtn.setAttribute("aria-label",fileMode?"离线文件模式说明":"云端配置");
-    els.authBtn.classList.remove("user-connected");
-    if (els.libraryStorageCopy) {
-      els.libraryStorageCopy.innerHTML =
-        fileMode?"离线文件模式<br><small>作品暂存浏览器；内置采样可用</small>":"本地预览模式<br><small>配置 Supabase 后启用云端同步</small>";
-    }
+    const offline = typeof location !== "undefined" && location.protocol === "file:";
+    MeldWorkspaceUI.viewState.setCloudView({
+      status: "unconfigured",
+      statusLabel: offline ? "离线文件模式" : "云端未配置",
+      accountLabel: offline ? "说明" : "配置",
+      accountAction: offline ? "离线文件模式说明" : "云端配置",
+      connected: false,
+      libraryTitle: offline ? "离线文件模式" : "本地预览模式",
+      libraryDetail: offline ? "作品暂存浏览器；内置采样可用" : "配置 Supabase 后启用云端同步",
+    });
     return;
   }
-  const email = cloudSession?.user?.email || (cloudSession?.user?.authMethod==='wechat'?'微信账户':cloudSession?'云端账户':'');
-  els.authBtn.textContent = email ? email.charAt(0).toUpperCase() : "登录";
-  els.authBtn.classList.toggle("user-connected", Boolean(email));
-  els.authBtn.setAttribute(
-    "aria-label",
-    email ? `已登录 ${email}，打开账户菜单` : "登录云端"
-  );
+  const email = cloudSession?.user?.email || (cloudSession?.user?.authMethod === "wechat" ? "微信账户" : cloudSession ? "云端账户" : "");
+  const local = isLocalBackend();
   const labels = {
-    connected: isLocalBackend()?"云端已保存":"云端已同步",
+    connected: local ? "云端已保存" : "云端已同步",
     syncing: "正在同步…",
     error: "同步异常",
-    "signed-out": isLocalBackend()?"云端未登录":"云端未登录",
+    "signed-out": "云端未登录",
   };
-  els.cloudStatus.className = `save-state cloud-${status}`;
-  els.cloudStatus.innerHTML = `<i></i> ${labels[status] || labels["signed-out"]}`;
-  if (els.libraryStorageCopy) {
-    els.libraryStorageCopy.innerHTML = email
-      ? `${isLocalBackend()?'已保存到云端数据库':'已同步到云端账户'}<br><small>${escapeHtml(email)}</small>`
-      : isLocalBackend()?"登录后保存账户数据<br><small>邮箱 / ChatGPT 登录 · 云端保存</small>":"登录后跨设备同步<br><small>作品、音色和素材云端保存</small>";
-  }
+  MeldWorkspaceUI.viewState.setCloudView({
+    status, statusLabel: labels[status] || labels["signed-out"],
+    accountLabel: email ? email.charAt(0).toUpperCase() : "登录",
+    accountAction: email ? `已登录 ${email}，打开账户菜单` : "登录云端",
+    connected: Boolean(email),
+    libraryTitle: email ? (local ? "已保存到云端数据库" : "已同步到云端账户") :
+      local ? "登录后保存账户数据" : "登录后跨设备同步",
+    libraryDetail: email || (local ? "邮箱 / ChatGPT 登录 · 云端保存" : "作品、音色和素材云端保存"),
+  });
 }
 
 function openAuthDialog(mode = "login") {
   if (!cloudEnabled) {
-    if(typeof location!=='undefined'&&location.protocol==='file:'){showToast('离线模式可直接使用内置采样；账户数据库请通过“启动Melohum.cmd”开启本机服务',5000);return;}
+    if(typeof location!=='undefined'&&location.protocol==='file:'){showToast('离线模式可直接使用内置采样；账户数据库请通过离线包自带的启动脚本开启本机服务',5000);return;}
     showToast("请先在 cloud-config.js 中填写 Supabase 项目 URL 和 anon key");
     return;
   }
@@ -3628,14 +3358,11 @@ function switchView(view) {
     state.metronome=false;
     stopMetronome();
   }
-  state.currentView = view;
-  navigation.display(view);
-  placeArrangementAssistant(view);
   navigation.onViewChange(view);
-  els.saveProjectBtn.hidden = view !== "studio" && view !== "arrangement";
-  els.exportBtn.hidden = view !== "studio";
+  placeArrangementAssistant(view);
 
   hooks[view]?.enter?.();
+  if(view!=="arrangement")window.MeldArrangementRoll?.render();
   window.scrollTo({ top: 0, behavior: "auto" });
 }
 
@@ -3673,56 +3400,26 @@ function workspaceViewHooks(){
 }
 
 function formatLabValue(key, value) {
-  const number = Number(value);
-  if (key === "brightness") {
-    return number >= 1000 ? `${(number / 1000).toFixed(1)} kHz` : `${Math.round(number)} Hz`;
-  }
-  if (key === "sustain" || key === "space" || key === "drive") {
-    return `${Math.round(number)}%`;
-  }
-  return `${Math.round(number)} ms`;
-}
-
-function updateRangeFill(input) {
-  const min = Number(input.min) || 0;
-  const max = Number(input.max) || 100;
-  const value = Number(input.value);
-  input.style.setProperty("--range-value", `${((value - min) / (max - min)) * 100}%`);
+  return MeldWorkspaceUI.formatLabValue(key,value);
 }
 
 function syncLabControls() {
-  const map = {
-    attack: [els.attackControl, els.attackValue],
-    decay: [els.decayControl, els.decayValue],
-    sustain: [els.sustainControl, els.sustainValue],
-    release: [els.releaseControl, els.releaseValue],
-    brightness: [els.brightnessControl, els.brightnessValue],
-    space: [els.spaceControl, els.spaceValue],
-    drive: [els.driveControl, els.driveValue],
-  };
-  Object.entries(map).forEach(([key, [input, output]]) => {
-    input.value = String(labState.params[key]);
-    output.textContent = formatLabValue(key, labState.params[key]);
-    updateRangeFill(input);
+  MeldWorkspaceUI.setLabControls({
+    params:{...labState.params},name:labState.presetName,meta:labState.presetMeta,
   });
-  els.labPresetName.textContent = labState.presetName;
-  els.labPresetMeta.textContent = labState.presetMeta;
   syncLabLibrarySelection();
 }
 
 function syncLabLibrarySelection() {
   const instrument = getInstrumentDefinition(labState.instrument);
-  document.getElementById("labBuiltinSelection").textContent = instrument.dx7 || instrument.samplePack ? "" : instrument.name;
-  document.getElementById("labDx7Selection").textContent = instrument.dx7 ? labInstrumentLabel(instrument) : "256 个音色";
   const preset = LAB_PRESETS.find(item => item.name === labState.presetName && item.instrument === labState.instrument);
-  document.getElementById("labPresetSelection").textContent = preset?.name || LAB_PRESETS.length + " 个预设";
-
-  document.querySelectorAll("#labView [data-lab-instrument], #labView [data-lab-preset]").forEach((button) => {
-    const active = button.dataset.labInstrument === labState.instrument ||
-      Boolean(preset && button.dataset.labPreset === preset.id);
-    button.classList.toggle("active", active);
-    button.setAttribute("aria-pressed", String(active));
+  MeldWorkspaceUI.setLabControls({
+    instrument:labState.instrument,presetId:preset?.id||"",
+    labBuiltinSelection:instrument.dx7||instrument.samplePack?"":instrument.name,
+    labDx7Selection:instrument.dx7?labInstrumentLabel(instrument):"256 个音色",
+    labPresetSelection:preset?.name||LAB_PRESETS.length+" 个预设",
   });
+
 }
 
 function labInstrumentLabel(instrument) {
@@ -3788,31 +3485,20 @@ function renderLabSamplePacks() {
     if (!packs.has(instrument.samplePack)) packs.set(instrument.samplePack, []);
     packs.get(instrument.samplePack).push(instrument);
   }
-  for (const [pack, instruments] of packs) {
-    let drawer = [...rack.children].find(item => item.dataset.samplePack === pack);
-    if (!drawer) {
-      drawer = document.createElement("details");
-      drawer.className = "lab-rack-drawer";
-      drawer.name = "lab-rack";
-      drawer.dataset.samplePack = pack;
-      rack.append(drawer);
-    }
-    const names = instruments.map(instrument => instrument.name.replace(pack + " · ", ""));
-    MeldWorkspaceUI.controls.renderSamplePack(drawer, pack, names, instruments, labState.instrument, loadLabInstrument);
-  }
+  MeldWorkspaceUI.controls.renderSamplePacks(rack,[...packs],loadLabInstrument);
 }
 
 function renderLabInstruments() {
   renderLabSamplePacks();
-  const query = document.getElementById("labInstrumentSearch").value.trim().toLowerCase();
-  const family = document.getElementById("labInstrumentFamily").value;
+  const {query:search,family}=MeldWorkspaceUI.getLabControls();
+  const query=search.trim().toLowerCase();
   const instruments = INSTRUMENTS.filter(instrument =>
     !instrument.dx7 && !instrument.samplePack && (family === "all" || labInstrumentFamily(instrument) === family)
     && [instrument.name, instrument.en, instrument.desc, instrument.id].join(" ").toLowerCase().includes(query)
   );
-  document.getElementById("labInstrumentCount").textContent = instruments.length
-    ? `${instruments.length} 个音色` : "没有匹配的音色";
-  MeldWorkspaceUI.controls.renderLabCards(els.labInstrumentList,instruments,labState.instrument,loadLabInstrument);
+  MeldWorkspaceUI.setLabControls({labInstrumentCount:instruments.length
+    ? `${instruments.length} 个音色` : "没有匹配的音色"});
+  MeldWorkspaceUI.controls.renderLabCards(els.labInstrumentList,instruments,loadLabInstrument);
 }
 
 function useLibraryInstrument(id, destination) {
@@ -3831,9 +3517,10 @@ function useLibraryInstrument(id, destination) {
   } else if (destination === "lab") {
     switchView("lab");
     loadLabInstrument(id);
-    const drawer = document.getElementById("labSamplePacks").querySelector(`[data-lab-instrument="${CSS.escape(id)}"]`)?.closest("details")
-      || (getInstrumentDefinition(id).dx7 ? document.getElementById("labDx7Drawer") : document.querySelector(".lab-rack-drawer"));
-    if (drawer) drawer.open = true;
+    const instrument=getInstrumentDefinition(id);
+    MeldWorkspaceUI.setLabControls(instrument.dx7?{rack:"dx7",dx7Bank:instrument.bank,dx7Query:""}:
+      instrument.samplePack?{rack:"pack:"+instrument.samplePack}:{rack:"builtin",query:"",family:"all"});
+    renderLabInstruments();
   } else if (destination === "studio") {
     switchView("studio");
     selectInstrument(id, true);
@@ -3850,7 +3537,7 @@ function loadLabInstrument(id) {
   renderLabKeyboard();
   syncLabControls();
   saveLabSettings();
-  els.labStatusText.textContent = "已载入 " + instrument.name;
+  MeldWorkspaceUI.setSourceFeedback({lab:"已载入 " + instrument.name});
   prepareSampledInstrument(instrument.id, getAudioContext()).catch(error => showToast(error.message));
 }
 
@@ -3871,29 +3558,21 @@ function labKeyboardBase(octave=null){
 }
 function labKeyboardOffset(){return labKeyboardBase()-60;}
 function labChordNotes(){
-  const shape=labChordShapes[document.getElementById('labChordShape').value];
+  const shape=labChordShapes[MeldWorkspaceUI.getLabControls().chord];
   return shape?shape[1].map(interval=>labKeyboardBase()+interval):[];
 }
 function renderLabKeyboard() {
   const scale=labKeyboardKey(),harmony=MeldPianoRollCore.harmonyData(scale);
   const pads=window.MeldSourceInstruments?.drumPads?.(labState.instrument);
-  const range=document.getElementById('labOctave'),tonic=document.getElementById('labTonic'),mode=document.getElementById('labScaleMode');
   const base=labKeyboardBase();
   const keyName=midi=>MeldPianoRollCore.harmonyAt(harmony,midi).note;
-  if(!tonic.options.length)for(let i=0;i<12;i++)tonic.add(new Option(pitchLabel(60+i).slice(0,-1),i));
-  tonic.value=String(scale.tonic);
-  mode.value=scale.mode;
-  const octaveOptions=Array.from({length:9},(_,octave)=>{
-    const start=labKeyboardBase(octave);
-    return start+12<=127?`<option value="${octave}">${keyName(start)} — ${keyName(start+12)}</option>`:'';
-  }).join('');
-  if(range.innerHTML!==octaveOptions)range.innerHTML=octaveOptions;
-  range.value=String(Math.floor(base/12)-1);
-  range.disabled=tonic.disabled=mode.disabled=Boolean(pads);
-  document.getElementById('labChordGuide').hidden=Boolean(pads);
+  const tonics=Array.from({length:12},(_,i)=>({value:String(i),label:pitchLabel(60+i).slice(0,-1)}));
+  const octaves=Array.from({length:9},(_,value)=>({value,start:labKeyboardBase(value)}))
+    .filter(({start})=>start+12<=127)
+    .map(({value,start})=>({value:String(value),label:keyName(start)+' — '+keyName(start+12)}));
+  MeldWorkspaceUI.setLabControls({labDrums:Boolean(pads),tonic:String(scale.tonic),mode:scale.mode,octave:String(Math.floor(base/12)-1),keyOptions:tonics,octaveOptions:octaves});
   const play=midi=>triggerLabNote(midi,false);
   if(pads){
-    els.labKeyboard.style.paddingInline='';
     MeldWorkspaceUI.controls.renderLabKeys(els.labKeyboard,pads.map(pad=>({midi:pad.midi,name:pad.name,shortcut:pad.key})),true,play);
     return;
   }
@@ -3901,16 +3580,14 @@ function renderLabKeyboard() {
   const notes=Array.from({length:13},(_,i)=>base+i),whites=notes.filter(midi=>!black(midi));
   const inset=black(base)?4:0;
   const shortcuts=Object.fromEntries(Object.entries(LAB_KEY_MAP).map(([key,midi])=>[midi+base-60,key.toUpperCase()]));
-  const chordNotes=labChordNotes(),shape=labChordShapes[document.getElementById('labChordShape').value];
-  document.getElementById('labChordName').textContent=shape?keyName(base).replace(/\d+$/,'')+shape[0]:'';
-  document.getElementById('labChordPlay').disabled=!shape;
-  els.labKeyboard.style.paddingInline=`${inset}%`;
+  const chordNotes=labChordNotes(),shape=labChordShapes[MeldWorkspaceUI.getLabControls().chord];
+  MeldWorkspaceUI.setLabControls({labChordName:shape?keyName(base).replace(/\d+$/,'')+shape[0]:'', labChordAvailable:Boolean(shape)});
   const keys=notes.map(midi=>{
     const {note,chord,symbol}=MeldPianoRollCore.harmonyAt(harmony,midi);
     return {midi,name:note,chord,symbol,black:black(midi),shortcut:shortcuts[midi],
       left:inset+(100-2*inset)*whites.filter(white=>white<midi).length/whites.length,inChord:chordNotes.includes(midi)};
   });
-  MeldWorkspaceUI.controls.renderLabKeys(els.labKeyboard,keys,false,play);
+  MeldWorkspaceUI.controls.renderLabKeys(els.labKeyboard,keys,false,play,inset);
 }
 
 function renderLabPresets() {
@@ -3928,7 +3605,7 @@ function renderLabPresets() {
     renderLabKeyboard();
     syncLabControls();
     saveLabSettings();
-    els.labStatusText.textContent='已载入预设「'+preset.name+'」';
+    MeldWorkspaceUI.setSourceFeedback({lab:'已载入预设「'+preset.name+'」'});
     triggerLabNote(60,0.7);
   });
 }
@@ -4108,7 +3785,7 @@ function schedulePatchVoice(instrument, midi, when, duration, params, destinatio
 function playLabNote(midi, duration = 0.72, take = null) {
   if(midi<0)return;
   const context = ensureLabEngine();
-  if(!sampledInstrumentReady(labState.instrument,context)){const selected=labState.instrument;els.labStatusText.textContent="正在准备音色…";prepareSampledInstrument(selected,context).then(()=>{if(labState.instrument===selected&&state.currentView==="lab")playLabNote(midi,duration,take);}).catch(error=>showToast(error.message));return;}
+  if(!sampledInstrumentReady(labState.instrument,context)){const selected=labState.instrument;MeldWorkspaceUI.setSourceFeedback({lab:"正在准备音色…"});prepareSampledInstrument(selected,context).then(()=>{if(labState.instrument===selected&&state.currentView==="lab")playLabNote(midi,duration,take);}).catch(error=>showToast(error.message));return;}
   const params = labState.params;
   const instrument = labState.instrument;
   const when = context.currentTime + 0.015;
@@ -4125,19 +3802,16 @@ function playLabNote(midi, duration = 0.72, take = null) {
   if(sources.length)recordLabKeyboardNote(take,midi,1,when,duration);
   labActiveSources.push(...sources);
   const readout = noteNameFromMidi(midi);
-  els.labNoteReadout.innerHTML = `<strong>${readout.name}${readout.octave}</strong><span>LIVE NOTE</span>`;
-  els.labStatusText.textContent = `${getInstrumentDefinition(instrument).name} · ${formatLabValue("brightness", params.brightness)} 亮度`;
-  const miniMeter = document.querySelector(".lab-mini-meter");
-  miniMeter?.classList.add("playing");
-  const key = els.labKeyboard.querySelector(`[data-midi="${midi}"]`);
-  key?.classList.add("active");
+  MeldWorkspaceUI.viewState.setLabNote(readout.name+readout.octave);
+  MeldWorkspaceUI.setSourceFeedback({lab:`${getInstrumentDefinition(instrument).name} · ${formatLabValue("brightness", params.brightness)} 亮度`});
+  const keyVoice="preview:"+when;
+  MeldWorkspaceUI.setLabSounding(midi,keyVoice,true);
 
   const uiTimer = window.setTimeout(() => {
-    key?.classList.remove("active");
-    miniMeter?.classList.remove("playing");
+    MeldWorkspaceUI.setLabSounding(midi,keyVoice,false);
     if (state.currentView === "lab") {
-      els.labNoteReadout.innerHTML = "<strong>—</strong><span>PRESS A KEY</span>";
-      els.labStatusText.textContent = "声音已释放，选择下一个音";
+      MeldWorkspaceUI.viewState.setLabNote("");
+      MeldWorkspaceUI.setSourceFeedback({lab:"声音已释放，选择下一个音"});
     }
   }, Math.max(520, (end - context.currentTime) * 1000));
   labTimeouts.push(uiTimer);
@@ -4172,11 +3846,8 @@ function stopLabPlayback() {
     }
   });
   labActiveSources = [];
-  document.querySelectorAll(".piano-key.active").forEach((key) => key.classList.remove("active"));
-  document.querySelector(".lab-mini-meter")?.classList.remove("playing");
-  if (els.labNoteReadout) {
-    els.labNoteReadout.innerHTML = "<strong>—</strong><span>PRESS A KEY</span>";
-  }
+  MeldWorkspaceUI.clearLabSounding();
+  MeldWorkspaceUI.viewState.setLabNote("");
 }
 
 function startLabArpeggio() {
@@ -4190,7 +3861,7 @@ function startLabArpeggio() {
   const intervals = harmony ? [0,harmony.scale[2],harmony.scale[4],harmony.scale[6]] : [0,3,7,10];
   const notes = pads ? [60,63,67,70,72,75,79,84].map(midi=>source.labMidi(labState.instrument,midi)) :
     [...intervals,...intervals.slice(0,3).map(interval=>interval+12),24].map(interval=>base+interval).filter(midi=>midi<=127);
-  els.labStatusText.textContent = "琶音演奏中 · 让空间慢慢展开";
+  MeldWorkspaceUI.setSourceFeedback({lab:"琶音演奏中 · 让空间慢慢展开"});
   notes.forEach((midi, index) => {
     const timer = window.setTimeout(() => {
       playLabNote(midi,0.34);
@@ -4198,7 +3869,7 @@ function startLabArpeggio() {
     labTimeouts.push(timer);
   });
   const endTimer = window.setTimeout(() => {
-    els.labStatusText.textContent = "琶音结束 · 再试一个声音";
+    MeldWorkspaceUI.setSourceFeedback({lab:"琶音结束 · 再试一个声音"});
   }, notes.length * 145 + 900);
   labTimeouts.push(endTimer);
 }
@@ -4278,31 +3949,9 @@ function startLabVisualizer() {
 function updateLabParameter(key, value) {
   if (!(key in labState.params)) return;
   labState.params[key] = Number(value);
-  const outputMap = {
-    attack: els.attackValue,
-    decay: els.decayValue,
-    sustain: els.sustainValue,
-    release: els.releaseValue,
-    brightness: els.brightnessValue,
-    space: els.spaceValue,
-    drive: els.driveValue,
-  };
-  const inputMap = {
-    attack: els.attackControl,
-    decay: els.decayControl,
-    sustain: els.sustainControl,
-    release: els.releaseControl,
-    brightness: els.brightnessControl,
-    space: els.spaceControl,
-    drive: els.driveControl,
-  };
-  outputMap[key].textContent = formatLabValue(key, value);
-  updateRangeFill(inputMap[key]);
   labState.presetName = `${INSTRUMENTS.find((item) => item.id === labState.instrument).name} · 自定义`;
   labState.presetMeta = `${labState.instrument.toUpperCase()} · CUSTOM PATCH`;
-  els.labPresetName.textContent = labState.presetName;
-  els.labPresetMeta.textContent = labState.presetMeta;
-  syncLabLibrarySelection();
+  syncLabControls();
   saveLabSettings();
 }
 
@@ -4363,7 +4012,7 @@ function ensureArrangementTracks() {
     createArrangementTrack("bass", "低音", []),
   ];
   arrangement.tracks[0].color = mainInstrument.color;
-  arrangement.bpm = Number(els.tempoInput.value) || 84;
+  arrangement.bpm = MeldWorkspaceUI.getStudioTempo();
   arrangement.baseBpm = arrangement.bpm;
   calculateArrangementDuration();
   persistArrangement();
@@ -4443,7 +4092,7 @@ function arrangementRulerTicks(duration, tempoScale) {
   const measures = Math.ceil(duration / measure);
   const stride = Math.max(1, Math.ceil(measures / 8));
   const rulerStep = measure * stride / duration * 100;
-  els.arrangementRuler.parentElement.style.setProperty("--studio-timeline-step", `${rulerStep}%`);
+  MeldWorkspaceUI.setArrangementSurface({rulerStep});
   return Array.from({ length: Math.ceil(measures / stride) }, (_, index) => {
     const time = index * stride * measure;
     const position = index * rulerStep;
@@ -4456,8 +4105,7 @@ const timelineTrackControls = {
   arm: id => selectPerformanceTrack(id),
   rename: id => renameArrangementTrack(id),
   effects() {
-    document.getElementById("trackChannelDetails").open = true;
-    document.getElementById("trackChannelPanel").scrollIntoView({block:"nearest",behavior:"smooth"});
+    MeldWorkspaceUI.openChannelDisclosure();
   },
   voice(id, button) {
     const track = arrangement.tracks.find(item => item.id === id);
@@ -4492,9 +4140,7 @@ const timelineTrackControls = {
     const track = arrangement.tracks.find(item => item.id === id);
     if (!track) return;
     track.color = track.customColor = value;
-    for (const container of [els.arrangementTrackHeaders, els.arrangementLanes]) {
-      container.querySelector(`[data-track-id="${CSS.escape(id)}"]`)?.style.setProperty("--track-color", value);
-    }
+    MeldWorkspaceUI.previewTimelineColor(id,value);
   },
   saveColor: () => persistArrangement(),
   volume(id, value) {
@@ -4511,23 +4157,22 @@ function renderArrangement() {
   if (!els.arrangementTrackHeaders) return;
   const duration = calculateArrangementDuration();
   const totalNotes = arrangement.tracks.reduce((sum, track) => sum + track.notes.length, 0);
-  els.arrangementTrackCount.textContent = String(arrangement.tracks.length);
-  els.arrangementNoteCount.textContent = String(totalNotes);
   const audioCount = arrangement.tracks.reduce((sum,track) => sum+(track.audioClips?.length||0),0);
-  document.getElementById("arrangementAudioCount").textContent = String(audioCount);
-  document.getElementById("arrangementAudioSummary").hidden = !audioCount;
   const tempoScale = arrangement.baseBpm / arrangement.bpm;
-  els.arrangementLength.textContent = formatTime(duration * tempoScale);
-  els.arrangementTempoInput.value = String(arrangement.bpm);
-  els.arrangementEmpty.hidden = arrangement.tracks.length > 0;
+  MeldWorkspaceUI.viewState.updateArrangementSummary({
+    tracks: arrangement.tracks.length, notes: totalNotes, audio: audioCount,
+    length: formatTime(duration * tempoScale),
+  });
+  MeldWorkspaceUI.setWorkspaceTempo("arrangement",arrangement.bpm);
   arrangementTimeline ??= MeldWorkspaceUI.mountTimeline(
     els.arrangementTrackHeaders,els.arrangementLanes,els.arrangementRuler,arrangementDocument.selection,{...trackTimelineActions, controls: timelineTrackControls},
   );
   arrangementTimeline.render(
     arrangement.tracks.map(track=>({track,instrument:getInstrumentDefinition(track.instrument)})),
-    {duration,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm},performanceInput.trackId,
-    arrangementRulerTicks(duration,tempoScale),
+    {duration,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm},
+    arrangementRulerTicks(duration,tempoScale),state.activeProjectId,
   );
+  syncAiTrackSelection();
   updateArrangementPlayhead(arrangement.playhead);
   renderTrackLayoutState();
   renderPerformancePanel();
@@ -4629,23 +4274,16 @@ function fillArrangementTrack(trackId) {
 
 function updateArrangementPlayhead(time) {
   arrangement.playhead = Math.max(0, Math.min(arrangement.duration, time));
-  const progress = arrangement.duration ? (arrangement.playhead / arrangement.duration) * 100 : 0;
-  els.arrangementPlayhead.style.left = `${progress}%`;
   const tempoScale = arrangement.baseBpm / arrangement.bpm;
-  els.arrangeTime.textContent = formatTime(arrangement.playhead * tempoScale, true);
+  MeldWorkspaceUI.viewState.updateTransport({time: formatTime(arrangement.playhead * tempoScale, true)});
   updateTemplateSection(arrangement.playhead);
   updateArrangementSeekUI();
   updateTrackChannelMeter();
   window.MeldArrangementRoll?.setPlayhead(arrangement.playhead);
 }
 
-function syncArrangementPlayButtons(){
-  const label=arrangement.isPlaying?"暂停编曲":"播放编曲";
-  for(const button of [els.arrangePlayBtn,els.timelinePlayBtn]){
-    button.classList.toggle("is-playing",arrangement.isPlaying);
-    button.setAttribute("aria-label",label);
-    button.title=label;
-  }
+function setArrangementPlaybackStatus(status) {
+  MeldWorkspaceUI.viewState.updateTransport({playing: arrangement.isPlaying, status});
 }
 
 function stopArrangementPlayback(resetPlayhead = true) {
@@ -4667,8 +4305,7 @@ function stopArrangementPlayback(resetPlayhead = true) {
   arrangement.nodes = [];
   disposeArrangementEffects();
   window.dispatchEvent(new Event('meld:arrangement-stop'));
-  syncArrangementPlayButtons();
-  els.arrangeStatus.textContent = resetPlayhead ? "等待播放" : "已暂停";
+  setArrangementPlaybackStatus(resetPlayhead ? "等待播放" : "已暂停");
   if (resetPlayhead) updateArrangementPlayhead(0);
 }
 
@@ -4712,9 +4349,9 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
   if (audioContext.state !== "running" && !(await resumePlaybackAudio(audioContext))) return;
   if (loadToken !== arrangement.audioLoadToken) return;
   if (tracks.some(MeldMaterialCore.hasAudio) || tracks.some(track=>track.notes.length&&!sampledInstrumentReady(grandPianoTrackBase(track),audioContext))) {
-    arrangement.loadingAudio = true; els.arrangeStatus.textContent = "正在准备音频素材与乐器采样";
+    arrangement.loadingAudio = true; setArrangementPlaybackStatus("正在准备音频素材与乐器采样");
     try { await Promise.all([prepareMaterialAudioTracks(tracks,audioContext),prepareSampledTracks(tracks,audioContext)]); }
-    catch (error) { if (loadToken === arrangement.audioLoadToken) { arrangement.loadingAudio = false; els.arrangeStatus.textContent = "音频素材未能载入"; showToast(error.message); } return; }
+    catch (error) { if (loadToken === arrangement.audioLoadToken) { arrangement.loadingAudio = false; setArrangementPlaybackStatus("音频素材未能载入"); showToast(error.message); } return; }
     if (loadToken !== arrangement.audioLoadToken) return;
     arrangement.loadingAudio = false;
   }
@@ -4725,12 +4362,11 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
   arrangement.isPlaying = true;
   updateArrangementPlayhead(offset);
   startArrangementScheduler(tracks, startAt, speedScale, offset, end, loop?.start);
-  syncArrangementPlayButtons();
-  els.arrangeStatus.textContent = auditionIds
+  setArrangementPlaybackStatus(auditionIds
     ? `单独试听本次实验 · ${tracks.length} 条音轨`
     : selected
     ? `${selected.name} · ${selected.muted ? "已静音" : tracks.length ? "段落循环" : "空音轨"}`
-    : `${tracks.length} 条音轨${selectedIds?'循环播放':'正在播放'}`;
+    : `${tracks.length} 条音轨${selectedIds?'循环播放':'正在播放'}`);
   arrangement.endTimer=MeldArrangementAudio.followPlayback({
     now:()=>context.currentTime,startAt,offset,scale:speedScale,end,loopStart:loop?.start,
     isPlaying:()=>arrangement.isPlaying,
@@ -4741,15 +4377,13 @@ async function playArrangement(offset, { fullMix = false, auditionIds = null, au
 
 function toggleView(view) {
   state.view = view;
-  els.pitchViewBtn.classList.toggle("active", view === "pitch");
-  els.waveViewBtn.classList.toggle("active", view === "wave");
+  MeldWorkspaceUI.setStudioControls({pitchView:view});
   drawVisualizer(0);
 }
 
 function setScaleSnap(enabled) {
   state.scaleSnap = enabled;
-  els.scaleSnapBtn.classList.toggle("active", enabled);
-  els.scaleSnapBtn.setAttribute("aria-pressed", String(enabled));
+  MeldWorkspaceUI.setStudioControls({scaleSnap:enabled});
 
   if (!state.key || !state.samples.length) {
     showToast(enabled ? "已开启调内音模式" : "已切换为原始音高显示");
@@ -4759,7 +4393,7 @@ function setScaleSnap(enabled) {
   stopMelodyPlayback();
   const extractedNotes = melodyNotesFromSamples(state.samples);
   if (state.notesEdited || state.notes.some(note => note.manualEdited)) {
-    els.analysisStatus.textContent = enabled ? "调内音吸附 · 手动音符保留" : "半音编辑 · 手动音符保留";
+    MeldWorkspaceUI.setStudioCapture({analysisStatus:enabled ? "调内音吸附 · 手动音符保留" : "半音编辑 · 手动音符保留"});
     drawVisualizer(0);
     return;
   }
@@ -4776,11 +4410,8 @@ function setScaleSnap(enabled) {
   }
   state.notes = notes;
   updateAnalysisUI(state.key, notes, state.duration);
-  els.noteCount.textContent = String(notes.length);
-  els.stageDetail.textContent = `${notes.length} 个音符 · ${formatTime(state.duration)}`;
-  els.analysisStatus.textContent = enabled ? "调内音模式" : "原始音高模式";
-  els.analysisStatus.classList.add("ready");
-  els.playLabel.textContent = `用${getInstrumentDefinition(state.instrument).name}试听`;
+  MeldWorkspaceUI.setStudioCapture({noteCount:String(notes.length)});
+  MeldWorkspaceUI.setStudioCapture({stageDetail:`${notes.length} 个音符 · ${formatTime(state.duration)}`, analysisStatus:enabled ? "调内音模式" : "原始音高模式", analysisReady:true, playLabel:`用${getInstrumentDefinition(state.instrument).name}试听`});
   syncStudioActionState();
   drawVisualizer(0);
   showToast(enabled ? "仅显示当前音阶内的音符" : "已显示未吸附的原始音符");
@@ -4802,59 +4433,26 @@ function setupEventListeners() {
   setupGrandPiano();
   setupStringSamples();
   setupBackendWorkspace();
-  setupStandaloneAudioMode();
   els.sourceAudio.addEventListener("ended", stopSourcePlayback);
 
 
-  document.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented) return;
-    const target = event.target;
-    const isTyping = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target.isContentEditable;
-    if (isTyping || document.querySelector("dialog[open]")) return;
-
-    if (state.currentView === "lab") {
-      if (target.closest?.(".lab-rack-libraries, .lab-preset-drawer")) return;
-      const key = String(event.key||'').toLowerCase();
-      if (event.code === "Space") {
-        event.preventDefault();
-        startLabArpeggio();
-        return;
-      }
-      if (LAB_KEY_MAP[key] !== undefined && !event.repeat) {
-        event.preventDefault();
-        triggerLabNote(LAB_KEY_MAP[key]);
-      }
-      return;
-    }
-    if (state.currentView === "arrangement") {
-      if (target.closest?.("button, summary, #arrangementSectionControls, #assistantSidebar")) return;
-      if (event.code === "Space") {
-        event.preventDefault();
-        if (performanceInput.recording) stopPerformanceTake();
-        else if (!event.repeat) playArrangement();
-      }
-      return;
-    }
-    if (state.currentView !== "studio") return;
-
-    if (event.code === "Space") {
+  MeldWorkspaceUI.registerWorkspaceShortcuts({page:"lab",down(event){
+    if(event.ctrlKey||event.metaKey||event.altKey||event.target.closest?.(".lab-rack-libraries, .lab-preset-drawer"))return;
+    const key=String(event.key||"").toLowerCase();
+    if(event.code==="Space"){event.preventDefault();if(!event.repeat)startLabArpeggio();}
+    else if(LAB_KEY_MAP[key]!==undefined&&!event.repeat){event.preventDefault();triggerLabNote(LAB_KEY_MAP[key]);}
+  }});
+  MeldWorkspaceUI.registerWorkspaceShortcuts({page:"arrangement",down(event){
+    if(event.code!=="Space"||event.ctrlKey||event.metaKey||event.altKey||event.target.closest?.("#arrangementSectionControls,#assistantSidebar,.editable-piano-roll"))return;
+    event.preventDefault();if(!event.repeat)playArrangement();
+  }});
+  MeldWorkspaceUI.registerWorkspaceShortcuts({page:"studio",down(event){
+    if(event.ctrlKey||event.metaKey||event.altKey||event.repeat)return;
+    if(event.code==="Space"){
       event.preventDefault();
-      if (state.notes.length) {
-        if (state.isPlaying) stopMelodyPlayback();
-        else playMelody(0);
-      }
-    }
-    if (String(event.key||'').toLowerCase() === "r") {
-      startRecording();
-    }
-  });
-  document.addEventListener("keyup", (event) => {
-    if (state.currentView !== "lab") return;
-    const midi = LAB_KEY_MAP[String(event.key||'').toLowerCase()];
-    if (midi !== undefined) {
-      els.labKeyboard.querySelector(`[data-midi="${midi+labKeyboardOffset()}"]`)?.classList.remove("active");
-    }
-  });
+      if(state.notes.length){if(state.isPlaying)stopMelodyPlayback();else playMelody(0);}
+    }else if(String(event.key||"").toLowerCase()==="r"){event.preventDefault();startRecording();}
+  }});
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
@@ -4887,7 +4485,6 @@ function init() {
   loadArrangement();
   restoreLabSettings();
   renderInstruments();
-  createLevelMeter();
   renderLabInstruments();
   renderLabKeyboard();
   renderLabPresets();

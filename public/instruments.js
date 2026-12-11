@@ -65,12 +65,15 @@ const EXTRA_LAB_PRESETS = [
  ['finger-groove','bass','紧实指弹贝斯','FUNK · FINGER BASS'],
 ].map(([id,instrument,name,meta])=>({id,instrument,name,meta,short:meta.split('·')[1].trim(),params:EXTRA_LAB_DEFAULTS[instrument]}));
 
-function instrumentSelectOptions() {
+function instrumentOptionGroups() {
  const families={dx7:'Yamaha DX7 · 原厂 FM',source:'原曲采样音色库',guitar:'吉他细分',keys:'钢琴与键盘',bass:'贝斯',orchestra:'管弦乐',synth:'合成器',drums:'鼓组与鼓机',custom:'我的音色'};
  const family=id=>['electric','acoustic','cleanguitar','mutedguitar','wideguitar','rockguitar'].includes(id)?'guitar':['piano','epiano','brightpiano','warmpiano','fmkeys','organ','clav','vibraphone','marimba','harp','digitalbell'].includes(id)?'keys':['bass','pickedbass','uprightbass'].includes(id)?'bass':isDrumInstrument(id)?'drums':['synth','pad','synthbrass'].includes(id)?'synth':'orchestra';
  const items=getAllInstrumentDefinitions();
  return Object.entries(families).map(([key,label])=>{
-  const group=items.filter(item=>(item.dx7?'dx7':item.recordedSource?'source':item.custom?'custom':family(item.id))===key);
-  return group.length?`<optgroup label="${label}">${group.map(item=>`<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)} · ${isSampledInstrument(item.baseInstrument||item.id)?"采样":"合成"}</option>`).join('')}</optgroup>`:'';
- }).join('');
+  const matching=items.filter(item=>(item.dx7?'dx7':item.recordedSource?'source':item.custom?'custom':family(item.id))===key);
+  return {label,options:matching.map(item=>({
+   value:item.id,
+   label:item.name+' · '+(isSampledInstrument(item.baseInstrument||item.id)?'采样':'合成'),
+  }))};
+ }).filter(group=>group.options.length);
 }

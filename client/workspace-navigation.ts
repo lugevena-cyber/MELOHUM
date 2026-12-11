@@ -1,14 +1,19 @@
-import { createStore } from 'zustand/vanilla';
 import {
-  resolveWorkspacePage, workspacePageIds, workspacePages, workspaceRoute,
+  resolveWorkspacePage, workspacePages, workspaceRoute,
 } from './workspace-routes';
 import type { WorkspacePage } from './workspace-routes';
 
-export function createWorkspaceNavigation(browser: Window, navigate: (view: string) => void) {
+type WorkspaceLocation = {
+  getState(): WorkspacePage;
+  subscribe(listener:()=>void):()=>void;
+  show(page:WorkspacePage):void;
+};
+
+export function createWorkspaceNavigation(browser: Window, navigate: (view: string) => void, view:WorkspaceLocation) {
   const { document, history, location } = browser;
-  const view = createStore<WorkspacePage>(() => 'studio');
   let restoring = false;
   let started = false;
+  const route=()=>new URLSearchParams(location.hash?.slice(1)).has("track")?"arrangement":workspaceRoute(location.search);
 
   function select(requested: unknown) {
     const next = resolveWorkspacePage(requested);
@@ -24,26 +29,11 @@ export function createWorkspaceNavigation(browser: Window, navigate: (view: stri
     return next;
   }
 
-  function display(next: WorkspacePage) {
-    for (const page of workspacePageIds) {
-      const panel = document.getElementById(`${page}View`);
-      if (!panel) continue;
-      panel.hidden = page !== next;
-      panel.classList.toggle('active', page === next);
-    }
-    document.body.classList.toggle('show-arrangement-studio', next === 'arrangement');
-    const shortcut = document.querySelector('.site-footer span:last-child');
-    if (shortcut) shortcut.textContent = workspacePages[next].shortcuts;
-  }
 
   function onViewChange(next: WorkspacePage) {
     const page = workspacePages[next];
-    view.setState(next, true);
-    document.title = `${'title' in page ? page.title : page.label} — Melohum`;
-    for (const link of document.querySelectorAll<HTMLElement>('[data-page]')) {
-      if (link.dataset.page === next) link.setAttribute('aria-current', 'page');
-      else link.removeAttribute('aria-current');
-    }
+    view.show(next);
+    document.title = `${'title' in page ? page.title : page.label} — Uh Hum 嗯哼编曲`;
     if (restoring) return;
     const url = new URL(location.href);
     for (const name of ['stems', 'study', 'library', 'preview']) url.searchParams.delete(name);
@@ -73,7 +63,7 @@ export function createWorkspaceNavigation(browser: Window, navigate: (view: stri
   function onPopState() {
     restoring = true;
     try {
-      navigate(workspaceRoute(location.search));
+      navigate(route());
     } finally {
       restoring = false;
     }
@@ -83,14 +73,13 @@ export function createWorkspaceNavigation(browser: Window, navigate: (view: stri
     getView: view.getState,
     subscribe: view.subscribe,
     select,
-    display,
     onViewChange,
     navigate,
     start() {
       document.addEventListener('click', onResourceClick);
       browser.addEventListener('popstate', onPopState);
       const initial = new URLSearchParams(location.search);
-      navigate(workspaceRoute(location.search));
+      navigate(route());
       if (initial.get('study') === 'hong-kong') select('hongkong');
     },
   };

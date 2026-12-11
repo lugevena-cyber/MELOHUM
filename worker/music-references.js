@@ -4,10 +4,10 @@ import {limitedBody} from './http.js';
 const jackson=/迈克尔[·・\s-]*杰克逊|michael jackson|\bmj\b|billie jean|thriller|in the closet/i;
 const rhythm=/linn(?:drum)?|martyn ware|鼓机|drum machine|synthwave|合成器流行/i;
 const studies=[
- {matches:jackson,title:'Melohum · 迈克尔·杰克逊编曲研习',
+ {matches:jackson,title:'Uh Hum 嗯哼编曲 · 迈克尔·杰克逊编曲研习',
   url:'https://blog.discmakers.com/2010/05/in-the-studio-with-michael-jackson/',
   notes:'Build the groove with a tight backbeat and a short, syncopated electric bass figure. Add muted guitar or clavinet on alternate offbeats. Use occasional brass answers and a separate sustained string layer. Bring voices in gradually and reserve the clearest new hook for the fuller section. For a harder New Jack Swing take, leave space between short kicks, bass and percussion hits. These are original arrangement exercises inspired by abstract techniques.'},
- {matches:rhythm,title:'Melohum · 鼓机段落研习',
+ {matches:rhythm,title:'Uh Hum 嗯哼编曲 · 鼓机段落研习',
   url:'https://articles.roland.com/careers-in-music-technology-and-chart-toppers-with-martyn-ware/',
   notes:'Keep a stable drum motif for three bars. On the fourth bar, introduce a short kick pickup and a brief hat rest before the next section. Let bass answer the kick and keep the lead phrasing and pauses intact.'},
 ];
@@ -38,7 +38,7 @@ export async function musicReferences(message,online){
  url.search=new URLSearchParams({action:'query',generator:'search',gsrsearch:subject,gsrnamespace:'0',gsrlimit:'2',
   prop:'extracts',exintro:'1',explaintext:'1',exchars:'850',format:'json',formatversion:'2'}).toString();
  try{
-  const response=await fetch(url.href,{headers:{'Api-User-Agent':'Melohum/1.0 (https://melohum.com; music style references)'},signal:AbortSignal.timeout(3500)});
+  const response=await fetch(url.href,{headers:{'Api-User-Agent':'UhHum/1.0 (https://melohum.com; music style references)'},signal:AbortSignal.timeout(3500)});
   if(!response.ok)return references;
   const data=JSON.parse(new TextDecoder().decode(await limitedBody(response,64*1024)));
   for(const page of (data.query?.pages||[]).slice(0,2)){

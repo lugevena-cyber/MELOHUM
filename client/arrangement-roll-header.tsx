@@ -1,3 +1,4 @@
+import { WorkspaceButton } from "./workspace-command";
 import { flushSync } from "react-dom";
 import { MidiConnectButton } from "./workspace-controls";
 import { createRoot } from 'react-dom/client';
@@ -46,8 +47,8 @@ export function createInlineRollControls(host:HTMLElement, select:(id:string)=>v
         value={current??""} onChange={event=>select(event.currentTarget.value)}>
         {tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
       </select></label>
-      <button className="outline-action" id="inlineRollExpand" type="button" disabled={!current||locked}
-        onClick={()=>{if(current)open(current);}}>全屏编辑</button>
+      <WorkspaceButton className="outline-action" id="inlineRollExpand" type="button" disabled={!current||locked}
+        onClick={()=>{if(current)open(current);}}>全屏编辑</WorkspaceButton>
     </>));
   };
 }

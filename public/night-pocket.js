@@ -18,15 +18,10 @@
   };
   const mix = document.getElementById("nightPocketMix");
   MeldWorkspaceUI.controls.mountWorkspaceControl("loadNightPocketBtn", { loadNightPocketBtn: () => loadDemo(false) });
-  const load = document.getElementById("loadNightPocketBtn");
   MeldWorkspaceUI.controls.mountWorkspaceControl("editNightPocketBtn", { editNightPocketBtn: () => loadDemo(true) });
-  const edit = document.getElementById("editNightPocketBtn");
   MeldWorkspaceUI.controls.mountWorkspaceControl("restoreNightPocketBtn", { restoreNightPocketBtn: () => restoreDemo() });
-  const restore = document.getElementById("restoreNightPocketBtn");
   MeldWorkspaceUI.controls.mountWorkspaceControl("undoNightPocketPhrase", { undoNightPocketPhrase: () => undoPhraseEdit() });
-  const undoPhrase = document.getElementById("undoNightPocketPhrase");
-  const status = document.getElementById("nightPocketStatus");
-  if (!mix || !load || !edit || !restore || !undoPhrase || !status) return;
+  if (!mix) return;
   if (location.hash === "#nightPocketTitle") {
     document.getElementById("arrangementDemoDrawer").open = true;
   }
@@ -192,7 +187,7 @@
       return phraseTrack(track, part, beat);
     });
     if (tracks.every((track, i) => track === arrangement.tracks[i])) {
-      status.textContent = "当前编曲没有可识别的示范旋律、和弦或贝斯轨。";
+      MeldWorkspaceUI.setDemoView("night",{status:"当前编曲没有可识别的示范旋律、和弦或贝斯轨。"});
       return;
     }
     pausePreview();
@@ -207,13 +202,13 @@
     };
     persistArrangement();
     renderArrangement();
-    status.textContent = "已接顺当前乐句。音高、起拍和试听原声均保留。";
+    MeldWorkspaceUI.setDemoView("night",{status:"已接顺当前乐句。音高、起拍和试听原声均保留。"});
   }
 
   async function loadDemo(editable, focusAsset) {
     if (loading) return;
     if (cannotLoad()) {
-      status.textContent = "请先结束录音，再载入示范曲。";
+      MeldWorkspaceUI.setDemoView("night",{status:"请先结束录音，再载入示范曲。"});
       return;
     }
     if (editable && arrangement.templateMeta?.id === priorEditableId) {
@@ -223,7 +218,7 @@
     const targetId = editable ? editableId : demoId;
     const switchingDemo = isDemo(arrangement.templateMeta?.id);
     if (arrangement.templateMeta?.id === targetId) {
-      status.textContent = "Night Pocket 已在编曲台，可以直接播放当前版本。";
+      MeldWorkspaceUI.setDemoView("night",{status:"Night Pocket 已在编曲台，可以直接播放当前版本。"});
       return;
     }
     if (arrangement.tracks.some(MeldMaterialCore.hasContent) &&
@@ -234,10 +229,9 @@
     const fingerprint = MeldArrangementAI.fingerprint(backup);
     const backupKey = accountStorageKey("meld.template-backup.v1");
     loading = true;
-    load.disabled = true;
-    edit.disabled = true;
-    restore.disabled = true;
-    status.textContent = editable ? "正在载入原始音符…" : "正在下载并校验 7 条示范音轨…";
+    MeldWorkspaceUI.setDemoView("night",{loading:true});
+    MeldWorkspaceUI.setDemoView("night",{canRestore:!(true)});
+    MeldWorkspaceUI.setDemoView("night",{status:editable ? "正在载入原始音符…" : "正在下载并校验 7 条示范音轨…"});
 
     try {
       const manifest = editable ? await getEditableScore() : await getManifest();
@@ -281,21 +275,20 @@
       performanceInput.history = [];
       phraseUndo = undefined;
       performanceInput.trackId = tracks[0].id;
-      els.tempoInput.value = String(manifest.bpm);
+      MeldWorkspaceUI.setWorkspaceTempo("studio",manifest.bpm);
       persistArrangement();
       renderArrangement();
       if (hasAsset(focusAsset)) {
         const index = Object.keys(parts).indexOf(focusAsset.slice(assetPrefix.length));
         if (tracks[index]) globalThis.MeldArrangementRoll?.open(tracks[index].id);
       }
-      status.textContent = editable ? "7 条音符轨已载入。点音轨名编辑音高和音阶。" :
-        "7 条成品音轨已载入。点击编曲台播放键合听，或用 S 逐轨独奏。";
+      MeldWorkspaceUI.setDemoView("night",{status:editable ? "7 条音符轨已载入。点音轨名编辑音高和音阶。" :
+        "7 条成品音轨已载入。点击编曲台播放键合听，或用 S 逐轨独奏。"});
     } catch (error) {
-      status.textContent = `载入失败：${error.message}`;
+      MeldWorkspaceUI.setDemoView("night",{status:`载入失败：${error.message}`});
     } finally {
       loading = false;
-      load.disabled = false;
-      edit.disabled = false;
+    MeldWorkspaceUI.setDemoView("night",{loading:false});
       updateRestore(arrangement.templateMeta?.id, hasBackup());
     }
   }
@@ -305,9 +298,9 @@
   }
 
   function updateRestore(activeId, hasBackup) {
-    restore.disabled = loading || !isDemo(activeId) || !hasBackup;
-    edit.textContent = activeId === priorEditableId ? "让当前音符更连贯" : "载入可编辑音符";
-    undoPhrase.hidden = !phraseUndo || activeId !== editableId;
+    MeldWorkspaceUI.setDemoView("night",{canRestore:!(loading || !isDemo(activeId) || !hasBackup)});
+    MeldWorkspaceUI.setDemoView("night",{editLabel:activeId === priorEditableId ? "让当前音符更连贯" : "载入可编辑音符"});
+    MeldWorkspaceUI.setDemoView("night",{canUndo:!(!phraseUndo || activeId !== editableId)});
   }
 
   function hasBackup() {
@@ -320,21 +313,21 @@
 
   mix.addEventListener("play", () => stopArrangementPlayback(false));
   mix.addEventListener("error", () => {
-    status.textContent = "成品试听未能打开，请刷新页面后再试。";
+    MeldWorkspaceUI.setDemoView("night",{status:"成品试听未能打开，请刷新页面后再试。"});
   });
   function restoreDemo() {
     if (cannotLoad()) {
-      status.textContent = "请先结束录音，再恢复编曲。";
+      MeldWorkspaceUI.setDemoView("night",{status:"请先结束录音，再恢复编曲。"});
       return;
     }
     restoreBeforeTemplate();
-    if (!isDemo(arrangement.templateMeta?.id)) status.textContent = "已恢复载入前的编曲。";
+    if (!isDemo(arrangement.templateMeta?.id)) MeldWorkspaceUI.setDemoView("night",{status:"已恢复载入前的编曲。"});
   }
   function undoPhraseEdit() {
     if (!phraseUndo || cannotLoad()) return;
     if (phraseUndo.account !== accountStorageKey("meld.template-backup.v1") ||
         phraseUndo.after !== MeldArrangementAI.fingerprint(arrangementTemplateSnapshot())) {
-      status.textContent = "编曲已有后续修改，未覆盖当前音轨。";
+      MeldWorkspaceUI.setDemoView("night",{status:"编曲已有后续修改，未覆盖当前音轨。"});
       return;
     }
     stopArrangementPlayback(false);
@@ -343,7 +336,7 @@
     phraseUndo = undefined;
     persistArrangement();
     renderArrangement();
-    status.textContent = "已撤销乐句调整。";
+    MeldWorkspaceUI.setDemoView("night",{status:"已撤销乐句调整。"});
   }
   globalThis.MeldNightPocket = { hasAsset, readAsset, pausePreview, updateRestore,
     loadEditable: assetId => loadDemo(true, assetId),

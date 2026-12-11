@@ -1,3 +1,8 @@
+import { useLayoutEffect,useRef } from "react";
+import { createStore,useStore } from "zustand";
+import { useWorkspacePage } from "./workspace-location";
+import type { WorkspacePage } from "./workspace-routes";
+
 function DeleteTracksDialog() { return <dialog className="auth-dialog" id="deleteTracksDialog" />; }
 
 function AssistantReadingDialog() {
@@ -6,10 +11,35 @@ function AssistantReadingDialog() {
   );
 }
 
-function HelpDialog() {
-  return (
-    <span data-audio-control="helpDialog" style={{display:"contents"}} />
-  );
+const help=createStore(()=>null as {opener:HTMLElement;page:WorkspacePage}|null);
+export function WorkspaceHelpButton(){
+  const page=useWorkspacePage();
+  return <button className="icon-button" id="helpBtn" type="button" aria-label="使用帮助" aria-haspopup="dialog"
+    onClick={event=>help.setState({opener:event.currentTarget,page},true)}>?</button>;
+}
+
+export function WorkspaceHelpDialog(){
+  const request=useStore(help),page=useWorkspacePage();
+  const ref=useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const dialog=ref.current;
+    if(!dialog)return;
+    if(request?.page===page&&!dialog.open)dialog.showModal();
+    else if((!request||request.page!==page)&&dialog.open)dialog.close();
+  },[request,page]);
+  return <dialog ref={ref} className="help-dialog" id="helpDialog" aria-labelledby="workspaceHelpTitle"
+    onClick={event=>{if(event.target===event.currentTarget)event.currentTarget.close();}}
+    onClose={()=>{if(ref.current?.open)return;help.setState(null,true);if(request?.page===page)request.opener.focus({preventScroll:true});}}>
+    <form method="dialog"><button className="dialog-close" id="helpCloseBtn" type="submit" aria-label="关闭" autoFocus>×</button></form>
+    <p className="eyebrow"><span>HOW IT WORKS</span> / 30 SECONDS</p>
+    <h2 id="workspaceHelpTitle">从一句哼唱开始</h2>
+    <ol>
+      <li><b>01</b><span><strong>捕捉</strong>点击录音键哼唱 5–20 秒，或上传已有的人声音频。</span></li>
+      <li><b>02</b><span><strong>识别</strong>音高曲线会实时出现；停止后自动计算主音、调式和音阶。</span></li>
+      <li><b>03</b><span><strong>配器</strong>选择喜欢的乐器音色，试听、调整速度、导出 MIDI。</span></li>
+    </ol>
+    <p className="dialog-tip">提示：用“嘟”或“啦”保持单音哼唱，识别效果最好。建议佩戴耳机以避免伴奏串音。</p>
+  </dialog>;
 }
 
 function ProjectDialog() { return <dialog className="project-dialog" id="projectDialog" />; }
@@ -27,7 +57,7 @@ function AuthDialog() {
     <dialog className="auth-dialog" id="authDialog" aria-labelledby="authTitle">
       <div id="authInteractive"></div>
       <div id="backendAccountHost"></div>
-      <p className="auth-footnote">使用 ChatGPT 登录；你的账户数据云端保存。</p>
+      <span id="authStorageNoteHost" style={{display:"contents"}} />
     </dialog>
   );
 }
@@ -44,7 +74,7 @@ export function WorkspaceDialogs() {
   return <>
     <DeleteTracksDialog />
     <AssistantReadingDialog />
-    <HelpDialog />
+    <span data-audio-control="helpDialog" style={{display:"contents"}} />
     <ProjectDialog />
     <DeleteDialog />
     <PatchDialog />
@@ -53,6 +83,6 @@ export function WorkspaceDialogs() {
     <AuthDialog />
     <InboxDialog />
     <AdminOverviewDialog />
-    <div className="toast" id="toast" role="status" aria-live="polite" />
+    <span id="workspaceToastHost" style={{display:"contents"}} />
   </>;
 }

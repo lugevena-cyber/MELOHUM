@@ -61,41 +61,43 @@ async function refreshMaterialLibrary(){
  }
  renderMaterialLibrary();syncMaterialCaptureState();
 }
+const materialFields=()=>MeldWorkspaceUI.materialView.getMaterialView();
 function currentMaterial(){return materialLibrary.items.find(item=>item.id===materialLibrary.selected)||null;}
 function syncMaterialCaptureState(){
  renderRecognitionControls();
- if(!materialElement('saveMaterialBtn'))return;
- const hasAudio=Boolean(state.audioBlob?.size),duplicate=hasAudio&&savedStudioBlob===state.audioBlob&&!materialElement('materialNameInput').value.trim();
- const saveButton=materialElement('saveMaterialBtn');
- saveButton.disabled=!materialLibrary.db||materialLibrary.busy||state.isRecording||state.isAnalyzing||duplicate||(!state.notes.length&&!hasAudio);
- saveButton.textContent=hasAudio?(duplicate?'已保存录音':state.sourceType==='upload'?'保存原声':'保存录音'):'保存旋律';
- materialElement('downloadStudioAudio').hidden=!hasAudio;
- const label=materialElement('studioMaterialStatus');if(!label)return;
- label.textContent=materialLibrary.busy?'正在保存素材…':materialLibrary.error|| (duplicate?'已存入素材库':hasAudio?'保存后可在「已存素材」中再次打开':state.notes.length?'可保存当前旋律和音色':'录音后可保存原声');
+ if(!materialElement('materialNameInput'))return;
+ const hasAudio=Boolean(state.audioBlob?.size),duplicate=hasAudio&&savedStudioBlob===state.audioBlob&&!materialFields().name.trim();
+ MeldWorkspaceUI.materialView.updateCaptureView({
+  hasAudio,
+  disabled:!materialLibrary.db||materialLibrary.busy||state.isRecording||state.isAnalyzing||duplicate||(!state.notes.length&&!hasAudio),
+  label:hasAudio?(duplicate?'已保存录音':state.sourceType==='upload'?'保存原声':'保存录音'):'保存旋律',
+  status:materialLibrary.busy?'正在保存素材…':materialLibrary.error||(duplicate?'已存入素材库':hasAudio?'保存后可在「已存素材」中再次打开':state.notes.length?'可保存当前旋律和音色':'录音后可保存原声'),
+ });
 }
 function renderMaterialLibrary(){
  if(!materialElement('materialList'))return;
- if(materialElement('materialStorageNote'))materialElement('materialStorageNote').textContent=backendCanSave()?'素材保存在此浏览器，并在联网时同步到当前账户。可导出素材备份。':'素材保存在此浏览器。换设备或清理浏览器前，请导出素材备份。';
- const query=(materialElement('materialSearch').value||'').trim().toLowerCase(),visible=materialLibrary.items.filter(item=>Boolean(item.deletedAt)===materialLibrary.showTrash&&item.name.toLowerCase().includes(query));
+ const query=materialFields().search.trim().toLowerCase(),visible=materialLibrary.items.filter(item=>Boolean(item.deletedAt)===materialLibrary.showTrash&&item.name.toLowerCase().includes(query));
  if(!visible.some(item=>item.id===materialLibrary.selected))materialLibrary.selected=visible[0]?.id||null;
- materialElement('materialLibraryCount').textContent=String(materialLibrary.items.filter(item=>!item.deletedAt).length);
- materialElement('materialTrashToggle').setAttribute('aria-pressed',String(materialLibrary.showTrash));materialElement('materialTrashToggle').textContent=materialLibrary.showTrash?'返回素材库':'回收站';
+ const item=currentMaterial();
+ const hasAudio=Boolean(item?.audio),hasNotes=Boolean(item?.notes.length);
+ let {mode,insertTarget,useTimbre}=materialFields();
+ const target=selectedPerformanceTrack()?.name||"";
+ if(!target&&insertTarget==="current"){insertTarget="new";useTimbre=true;}
+ if(item&&((mode==='audio'&&!hasAudio)||(mode==='melody'&&!hasNotes)))mode=hasNotes?'melody':'audio';
+ MeldWorkspaceUI.materialView.updateMaterialView({
+  count:materialLibrary.items.filter(item=>!item.deletedAt).length,
+  showTrash:materialLibrary.showTrash,
+  empty:visible.length===0,
+  emptyMessage:materialLibrary.error||(!materialLibrary.db?'正在打开本机素材库…':query?'没有匹配的素材':materialLibrary.showTrash?'回收站为空':'素材库还没有片段。可从创作台“存入素材库”，或导入素材备份。'),
+  selected:item?.name||'',
+  hasAudio,hasNotes,
+  deleted:Boolean(item?.deletedAt),
+  blocked:materialLibrary.busy||Boolean(performanceInput.recording)||Boolean(performanceInput.preparing),
+  canUndo:materialLibrary.history.length>0,
+  target,insertTarget,useTimbre,mode,
+  storageNote:backendCanSave()?'素材保存在此浏览器，并在联网时同步到当前账户。可导出素材备份。':'素材保存在此浏览器。换设备或清理浏览器前，请导出素材备份。',
+ });
  MeldWorkspaceUI.controls.renderMaterials(materialElement('materialList'),visible,materialLibrary.selected,formatTime,selectMaterial);
- materialElement('materialEmpty').hidden=visible.length>0;materialElement('materialEmpty').textContent=materialLibrary.error?materialLibrary.error:!materialLibrary.db?'正在打开本机素材库…':query?'没有匹配的素材':materialLibrary.showTrash?'回收站为空':'素材库还没有片段。可从创作台“存入素材库”，或导入素材备份。';
- const item=currentMaterial(),blocked=materialLibrary.busy||Boolean(performanceInput.recording)||Boolean(performanceInput.preparing);
- const mode=materialElement('materialInsertMode');mode.querySelector('[value=audio]').disabled=!item?.audio;mode.querySelector('[value=melody]').disabled=!item?.notes.length;
- if(item&&((mode.value==='audio'&&!item.audio)||(mode.value==='melody'&&!item.notes.length)))mode.value=item.notes.length?'melody':'audio';
- materialElement('materialSelected').textContent=item?`已选：${item.name}`:'先选择一段素材';
- materialElement('materialPreviewOriginal').disabled=!item?.audio||blocked;
- materialElement('materialToMidi').hidden=!item?.audio||Boolean(item.deletedAt);
- materialElement('materialToMidi').disabled=blocked;
- materialElement('materialPreviewMelody').disabled=!item?.notes.length||blocked;
- materialElement('materialInsertBtn').disabled=!item||Boolean(item.deletedAt)||blocked;
- materialElement('materialExportBtn').disabled=!item||blocked;
- materialElement('materialRemoveBtn').disabled=!item||blocked;materialElement('materialRemoveBtn').textContent=item?.deletedAt?'恢复素材':'移入回收站';
- materialElement('materialUndoInsert').disabled=!materialLibrary.history.length||blocked;
- const track=selectedPerformanceTrack();materialElement('materialInsertTarget').querySelector('[value=current]').textContent=track?`当前轨：${track.name}`:'当前音轨（未选择）';materialElement('materialInsertTarget').querySelector('[value=current]').disabled=!track;
- materialElement('materialUseTimbre').disabled=mode.value==='audio';
  renderPlacedAudioClips();
 }
 function renderPlacedAudioClips(){
@@ -108,7 +110,7 @@ function audioPeaks(buffer){const data=buffer.getChannelData(0),count=96,step=Ma
 async function audioDigest(blob){if(!crypto.subtle)return '';const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');}
 async function captureStudioMaterial(){
  if(materialLibrary.busy||state.isRecording||state.isAnalyzing||(!state.notes.length&&!state.audioBlob))return;
- const definition=getInstrumentDefinition(state.instrument),snapshot={id:makeId('material'),name:(materialElement('materialNameInput').value.trim()||state.sourceName||`旋律片段 ${new Date().toLocaleString('zh-CN')}`).slice(0,60),bpm:Number(els.tempoInput.value)||84,instrument:state.instrument,instrumentBase:definition.baseInstrument||definition.id,instrumentName:definition.name,instrumentPatch:{...LAB_DEFAULTS[definition.baseInstrument||definition.id],...(definition.params||{})},key:state.key?{tonic:state.key.tonic,mode:state.key.mode}:null,notes:state.notes.map(note=>({...note})),recognitionProfile:state.analysisProfile||state.recognitionProfile,recognitionOnsetFirst:state.analysisOnsetFirst??(state.recognitionOnsetFirst!==false),rhythmHits:(state.rhythmHits||[]).map(h=>({...h})),audio:null,createdAt:Date.now(),deletedAt:null},blob=state.audioBlob,existingBuffer=state.audioBuffer,duration=state.duration;
+ const definition=getInstrumentDefinition(state.instrument),snapshot={id:makeId('material'),name:(materialFields().name.trim()||state.sourceName||`旋律片段 ${new Date().toLocaleString('zh-CN')}`).slice(0,60),bpm:MeldWorkspaceUI.getStudioTempo(),instrument:state.instrument,instrumentBase:definition.baseInstrument||definition.id,instrumentName:definition.name,instrumentPatch:{...LAB_DEFAULTS[definition.baseInstrument||definition.id],...(definition.params||{})},key:state.key?{tonic:state.key.tonic,mode:state.key.mode}:null,notes:state.notes.map(note=>({...note})),recognitionProfile:state.analysisProfile||state.recognitionProfile,recognitionOnsetFirst:state.analysisOnsetFirst??(state.recognitionOnsetFirst!==false),rhythmHits:(state.rhythmHits||[]).map(h=>({...h})),audio:null,createdAt:Date.now(),deletedAt:null},blob=state.audioBlob,existingBuffer=state.audioBuffer,duration=state.duration;
  materialLibrary.busy=true;syncMaterialCaptureState();renderMaterialLibrary();
  try{
   let asset=null;
@@ -124,7 +126,7 @@ async function captureStudioMaterial(){
   const meta=MeldMaterialCore.validate(snapshot);
   await putMaterialRecord(meta,asset);
   savedStudioBlob=asset?blob:null;
-  materialLibrary.selected=meta.id;materialLibrary.showTrash=false;materialElement('materialSearch').value='';materialElement('materialNameInput').value='';
+  materialLibrary.selected=meta.id;materialLibrary.showTrash=false;MeldWorkspaceUI.materialView.updateMaterialView({search:'',name:''});
   await refreshMaterialLibrary();
   showToast(asset?(meta.notes.length?'原声和旋律已存入素材库':'录音已存入素材库'):'旋律已存入素材库');
  }catch(error){showToast(`素材未能保存：${error.message||'请检查本机存储空间'}`);}
@@ -136,13 +138,13 @@ function downloadStudioAudio(){
  const type=blob.type.split(';')[0].split('/')[1];
  const extension={mpeg:'mp3',mp4:'m4a','x-m4a':'m4a','x-wav':'wav'}[type]||type?.match(/^(wav|webm|ogg|flac|aac|aiff|opus)$/)?.[0]||'audio';
  const link=document.createElement('a'),url=URL.createObjectURL(blob);
- const name=(state.sourceName||'Melohum 录音').replace(/\.[^./\\]+$/,'').replace(/[<>:"/\\|?*]/g,'-');
+ const name=(state.sourceName||'Uh Hum 嗯哼编曲 录音').replace(/\.[^./\\]+$/,'').replace(/[<>:"/\\|?*]/g,'-');
  link.href=url;link.download=name+'.'+extension;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
-function stopMaterialOriginal(){const player=materialElement('materialOriginalAudio');if(player){player.pause();player.removeAttribute('src');}if(materialLibrary.previewURL){URL.revokeObjectURL(materialLibrary.previewURL);materialLibrary.previewURL=null;}if(materialLibrary.previewKind==='audio')materialLibrary.previewKind=null;}
+function stopMaterialOriginal(){const player=materialElement('materialOriginalAudio');if(player){player.pause();player.removeAttribute('src');}MeldWorkspaceUI.materialView.updateMaterialView({previewingAudio:false});if(materialLibrary.previewURL){URL.revokeObjectURL(materialLibrary.previewURL);materialLibrary.previewURL=null;}if(materialLibrary.previewKind==='audio')materialLibrary.previewKind=null;}
 async function previewMaterialOriginal(){
  const item=currentMaterial();if(!item?.audio)return;
- try{const asset=await materialRead('audio',item.audio.id);if(!asset?.blob)throw new Error('这份原声不在当前浏览器，可导入素材备份恢复');stopArrangementPlayback(false);stopMelodyPlayback();releasePerformanceKeys();stopMaterialOriginal();materialLibrary.previewURL=URL.createObjectURL(asset.blob);const player=materialElement('materialOriginalAudio');player.src=materialLibrary.previewURL;player.hidden=false;materialLibrary.previewKind='audio';await player.play();}catch(error){showToast(error.message||'原声暂时无法试听');}
+ try{const asset=await materialRead('audio',item.audio.id);if(!asset?.blob)throw new Error('这份原声不在当前浏览器，可导入素材备份恢复');stopArrangementPlayback(false);stopMelodyPlayback();releasePerformanceKeys();stopMaterialOriginal();materialLibrary.previewURL=URL.createObjectURL(asset.blob);const player=materialElement('materialOriginalAudio');player.src=materialLibrary.previewURL;MeldWorkspaceUI.materialView.updateMaterialView({previewingAudio:true});materialLibrary.previewKind='audio';await player.play();}catch(error){showToast(error.message||'原声暂时无法试听');}
 }
 function recoverMaterialInstrument(item){
  if(item.instrument.startsWith('custom:')&&!customPatches.some(patch=>`custom:${patch.id}`===item.instrument)){
@@ -155,19 +157,22 @@ async function previewMaterialMelody(){
  stopArrangementPlayback(false);stopMelodyPlayback();releasePerformanceKeys();stopMaterialOriginal();const track=materialVoiceTrack(item);track.notes=item.notes.map(note=>({...note}));
  const context=getAudioContext();
  if(!sampledInstrumentReady(grandPianoTrackBase(track),context)){const token=arrangement.audioLoadToken=(arrangement.audioLoadToken||0)+1;arrangement.loadingAudio=true;try{await prepareSampledTracks([track],context);}catch(error){if(token===arrangement.audioLoadToken){arrangement.loadingAudio=false;showToast(error.message);}return;}if(token!==arrangement.audioLoadToken)return;arrangement.loadingAudio=false;}
- const duration=Math.max(.1,...track.notes.map(note=>note.start+note.duration));arrangement.isPlaying=true;materialLibrary.previewKind='melody';startArrangementScheduler([track],context.currentTime+.05,1,0);syncArrangementPlayButtons();els.arrangeStatus.textContent='正在按素材原速度试听旋律';arrangement.endTimer=window.setTimeout(()=>stopArrangementPlayback(false),(duration+1.8)*1000);
+ const duration=Math.max(.1,...track.notes.map(note=>note.start+note.duration));arrangement.isPlaying=true;materialLibrary.previewKind='melody';startArrangementScheduler([track],context.currentTime+.05,1,0);setArrangementPlaybackStatus('正在按素材原速度试听旋律');arrangement.endTimer=window.setTimeout(()=>stopArrangementPlayback(false),(duration+1.8)*1000);
 }
-function materialInsertionStart(){return materialElement('materialInsertAt').value==='cursor'?arrangement.playhead:(Math.max(1,Number(materialElement('materialInsertBar').value)||1)-1)*4*60/arrangement.baseBpm;}
+function materialInsertionStart(){return materialFields().insertAt==='cursor'?arrangement.playhead:(Math.max(1,Number(materialFields().insertBar)||1)-1)*4*60/arrangement.baseBpm;}
 async function insertSelectedMaterial(){
  const item=currentMaterial();if(!item||item.deletedAt||materialLibrary.busy||performanceInput.recording||performanceInput.preparing)return;
- const before=arrangementTemplateSnapshot(),kind=materialElement('materialInsertMode').value,start=materialInsertionStart(),useTimbre=materialElement('materialUseTimbre').checked;
+ const {mode:kind,useTimbre,insertTarget}=materialFields(),owner=materialLibrary.databaseName;
+ const targetId=insertTarget==="current"?selectedPerformanceTrack()?.id:null;
+ const before=arrangementTemplateSnapshot(),start=materialInsertionStart();
  materialLibrary.busy=true;renderMaterialLibrary();
  try{
   if(kind==='audio')await loadMaterialAudioBuffer(item.audio.id,getAudioContext());
+  if(owner!==materialLibrary.databaseName||performanceInput.recording||performanceInput.preparing)return;
   if(MeldArrangementAI.fingerprint(before)!==MeldArrangementAI.fingerprint(arrangementTemplateSnapshot()))throw new Error('编曲刚有新改动，请重新放入以保留这些编辑');
   const placed=MeldMaterialCore.placement(item,{kind,start,baseBpm:arrangement.baseBpm,bpm:arrangement.bpm},()=>makeId('audio-clip'));
   stopArrangementPlayback(false);stopMelodyPlayback();releasePerformanceKeys();stopMaterialOriginal();
-  let track=materialElement('materialInsertTarget').value==='current'?selectedPerformanceTrack():null;
+  let track=arrangement.tracks.find(track=>track.id===targetId);
   if(!track){track=kind==='melody'?materialVoiceTrack(item):createArrangementTrack('piano',`${item.name} · 原声`,[]);track.audioClips=[];arrangement.tracks.push(track);}
   else if(kind==='melody'&&useTimbre){const voice=materialVoiceTrack(item);Object.assign(track,{instrument:voice.instrument,instrumentName:voice.instrumentName,instrumentBase:voice.instrumentBase,instrumentPatch:voice.instrumentPatch,color:voice.color});}
   track.notes.push(...placed.notes);track.notes.sort((a,b)=>a.start-b.start||a.midi-b.midi);track.audioClips=[...(track.audioClips||[]),...placed.audioClips];
@@ -182,10 +187,10 @@ async function exportMaterial(){const item=currentMaterial();if(!item)return;try
 async function importMaterial(file){
  if(!file||materialLibrary.busy)return;materialLibrary.busy=true;syncMaterialCaptureState();renderMaterialLibrary();
  try{
-  if(file.size>120000000)throw new Error('素材备份过大');const packet=JSON.parse(await file.text());if(packet.format!=='meld.material.v1')throw new Error('不是 Melohum 素材备份');const meta=MeldMaterialCore.validate(packet.material);meta.deletedAt=null;
+  if(file.size>120000000)throw new Error('素材备份过大');const packet=JSON.parse(await file.text());if(packet.format!=='meld.material.v1')throw new Error('不是 Uh Hum 嗯哼编曲 素材备份');const meta=MeldMaterialCore.validate(packet.material);meta.deletedAt=null;
   if(materialLibrary.items.some(item=>item.id===meta.id))meta.id=makeId('material');let asset=null;
   if(meta.audio){const data=packet.audio?.dataURL;if(typeof data!=='string'||!/^data:(audio\/[^;,]+|video\/webm|application\/octet-stream)(?:;codecs=[a-z0-9. _=\"-]+)?;base64,[a-z0-9+/=\r\n]+$/i.test(data))throw new Error('原声备份格式不正确');const comma=data.indexOf(','),binary=atob(data.slice(comma+1));if(binary.length>80000000)throw new Error('原声音频过大');const bytes=Uint8Array.from(binary,char=>char.charCodeAt(0)),blob=new Blob([bytes],{type:meta.audio.mime}),context=getAudioContext(),buffer=await context.decodeAudioData(await blob.arrayBuffer()),sha256=await audioDigest(blob),existing=await materialRead('audio',meta.audio.id);if(existing&&(!sha256||existing.sha256!==sha256))meta.audio.id=makeId('audio');asset={id:meta.audio.id,blob,mime:blob.type,duration:buffer.duration,size:blob.size,peaks:audioPeaks(buffer),sha256};meta.audio={id:asset.id,duration:asset.duration,mime:asset.mime,size:asset.size,peaks:asset.peaks,sha256};materialLibrary.bufferContext=context;materialLibrary.buffers.set(asset.id,buffer);}
-  await putMaterialRecord(MeldMaterialCore.validate(meta),asset);materialLibrary.selected=meta.id;materialLibrary.showTrash=false;materialElement('materialSearch').value='';await refreshMaterialLibrary();showToast('素材备份已导入，可放入任意音轨');
+  await putMaterialRecord(MeldMaterialCore.validate(meta),asset);materialLibrary.selected=meta.id;materialLibrary.showTrash=false;MeldWorkspaceUI.materialView.updateMaterialView({search:''});await refreshMaterialLibrary();showToast('素材备份已导入，可放入任意音轨');
  }catch(error){showToast(`导入未完成：${error.message}`);}finally{materialLibrary.busy=false;syncMaterialCaptureState();renderMaterialLibrary();}
 }
 async function loadMaterialAudioBuffer(id,context=getAudioContext()){
@@ -218,8 +223,7 @@ async function transcribeCurrentMaterial(){
 
 function openMaterialLibrary(fromStudio){
  if(fromStudio)switchView('arrangement');
- materialElement('materialLibraryDetails').open=true;
- materialElement('arrangementLibrary').scrollIntoView({behavior:'smooth',block:'start'});
+ MeldWorkspaceUI.openAudioPanel("materialLibraryDetails",true);
 }
 
 function toggleMaterialTrashView(){

@@ -2,11 +2,9 @@
   "use strict";
 
   const mix = document.getElementById("afterglowDriveMix");
+  if (!mix) return;
   MeldWorkspaceUI.controls.mountWorkspaceControl("loadAfterglowDriveBtn", { loadAfterglowDriveBtn: () => loadTemplate() });
-  const load = document.getElementById("loadAfterglowDriveBtn");
   MeldWorkspaceUI.controls.mountWorkspaceControl("restoreAfterglowDriveBtn", { restoreAfterglowDriveBtn: () => restoreDemo() });
-  const restore = document.getElementById("restoreAfterglowDriveBtn");
-  const status = document.getElementById("afterglowDriveStatus");
   const templateId = "afterglow-drive-dx7-v1";
   const key = { tonic: 9, mode: "minor", confidence: 1, score: 1, related: { tonic: 0, mode: "major" } };
   const parts = {
@@ -85,13 +83,13 @@
   }
 
   function updateRestore(activeId, hasBackup) {
-    restore.disabled = loading || activeId !== templateId || !hasBackup;
+    MeldWorkspaceUI.setDemoView("afterglow",{canRestore:!(loading || activeId !== templateId || !hasBackup)});
   }
 
   async function loadTemplate() {
     if (loading || state.currentView !== "arrangement") return;
     if (cannotLoad()) {
-      status.textContent = "请先结束录音，再载入示范曲。";
+      MeldWorkspaceUI.setDemoView("afterglow",{status:"请先结束录音，再载入示范曲。"});
       return;
     }
     if (arrangement.templateMeta?.id === templateId) {
@@ -106,9 +104,9 @@
     const backupKey = accountStorageKey("meld.template-backup.v1");
     const fingerprint = MeldArrangementAI.fingerprint(backup);
     loading = true;
-    load.disabled = true;
-    restore.disabled = true;
-    status.textContent = "正在载入原始音符…";
+    MeldWorkspaceUI.setDemoView("afterglow",{loading:true});
+    MeldWorkspaceUI.setDemoView("afterglow",{canRestore:!(true)});
+    MeldWorkspaceUI.setDemoView("afterglow",{status:"正在载入原始音符…"});
     try {
       const score = await getScore();
       if (state.currentView !== "arrangement" || cannotLoad() ||
@@ -143,16 +141,16 @@
       state.activeProjectId = null;
       performanceInput.history = [];
       performanceInput.trackId = lead?.id || tracks[0].id;
-      els.tempoInput.value = String(score.bpm);
+      MeldWorkspaceUI.setWorkspaceTempo("studio",score.bpm);
       persistArrangement();
-      status.textContent = "8 条音符轨已载入，点音轨的「编辑」可打开钢琴卷帘。";
+      MeldWorkspaceUI.setDemoView("afterglow",{status:"8 条音符轨已载入，点音轨的「编辑」可打开钢琴卷帘。"});
       switchView("arrangement");
       showToast("已载入《Afterglow Drive》的 8 条可编辑音符轨");
     } catch (error) {
-      status.textContent = `载入失败：${error.message}`;
+      MeldWorkspaceUI.setDemoView("afterglow",{status:`载入失败：${error.message}`});
     } finally {
       loading = false;
-      load.disabled = false;
+      MeldWorkspaceUI.setDemoView("afterglow",{loading:false});
       updateRestore(arrangement.templateMeta?.id, templateBackupAvailable());
     }
   }
@@ -161,13 +159,13 @@
     globalThis.MeldDx7Library?.stop();
     stopArrangementPlayback(false);
   });
-  mix.addEventListener("error", () => { status.textContent = "成品试听未能打开，请刷新页面后再试。"; });
+  mix.addEventListener("error", () => { MeldWorkspaceUI.setDemoView("afterglow",{status:"成品试听未能打开，请刷新页面后再试。"}); });
   function restoreDemo() {
     if (loading || cannotLoad() || arrangement.templateMeta?.id !== templateId) return;
     pausePreview();
     restoreBeforeTemplate();
     if (arrangement.templateMeta?.id !== templateId) {
-      status.textContent = "已恢复载入前的编曲。";
+      MeldWorkspaceUI.setDemoView("afterglow",{status:"已恢复载入前的编曲。"});
       switchView("arrangement");
     }
   }
